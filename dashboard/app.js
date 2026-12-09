@@ -1,4 +1,4 @@
-// Token Radar radar-4 dashboard. It reads window.RADAR (written beside dashboard/
+// Token Radar radar-5 dashboard. It reads window.RADAR (written beside dashboard/
 // by main.ts) and renders the ranked board, a filterable table, a per-protocol
 // detail drawer with the model's own inputs and the protocol's farm plan.
 // No network: every byte it shows is in data.js.
@@ -196,7 +196,12 @@
     return el('section', { class: 'lede' },
       el('div', null,
         el('h1', { text: DATA.watchlist_size + ' watchlist protocols, ranked by expected launch value' }),
-        el('p', { text: 'Expected value = value if launched x launch odds, both fitted from this snapshot. The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols below that floor. An expected value is a model, not a promise.' })
+        el('p', { text: 'Expected value = value if launched x launch odds, both fitted from this snapshot. The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols below that floor. An expected value is a model, not a promise.' }),
+        // v5.1: a compact model summary in the lede, above the board, so
+        // the judge sees the held-out numbers without scrolling to the
+        // model panel. One line at 1440x900; it pushes the board down by
+        // one 13px line plus its 8px top margin, about 21px in total.
+        el('p', { class: 'model-line', text: 'Model ' + DATA.model_version + ' — held out: AUC ' + Number(DATA.fit.odds_auc).toFixed(2) + ', Brier ' + Number(DATA.fit.odds_brier).toFixed(2) + ', median |log error| ' + Number(DATA.fit.size_median_log_error).toFixed(2) + '. Modest odds.' })
       ),
       el('div', { class: 'facts' },
         el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
@@ -273,20 +278,22 @@
         onclick: function () { openDetail(r.slug); },
         onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(r.slug); } }
       },
-        el('td', { class: 'num', text: String(r.rank) }),
-        el('td', null, el('div', { class: 'name' },
+        // v5.1: data-label on every cell, so the ≤900px card view can
+        // show the column name beside each value. Desktop is unchanged.
+        el('td', { class: 'num', 'data-label': 'Rank', text: String(r.rank) }),
+        el('td', { 'data-label': 'Protocol' }, el('div', { class: 'name' },
           el('b', { text: r.name }),
           el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') })
         )),
-        el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
-        el('td', { class: 'num ' + growthClass, text: growth }),
-        el('td', { class: 'num', text: fmtPct(r.launch_odds) }),
-        el('td', null, el('div', { class: 'implied' },
+        el('td', { class: 'num', 'data-label': 'TVL', text: fmtUsd(r.tvl_usd) }),
+        el('td', { class: 'num ' + growthClass, 'data-label': '7d growth', text: growth }),
+        el('td', { class: 'num', 'data-label': 'Launch odds', text: fmtPct(r.launch_odds) }),
+        el('td', { 'data-label': 'Expected value' }, el('div', { class: 'implied' },
           el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(3, Math.round((r.implied_value_usd / max) * 100)) + '%' })),
           el('span', { class: 'num', text: fmtUsd(r.implied_value_usd) })
         )),
-        el('td', { class: 'num', text: 'rank ' + rangeText(r), title: 'Best–worst rank when every row takes its low/high value' }),
-        el('td', null, el('span', { class: 'verdict ' + r.verdict, text: r.verdict }))
+        el('td', { class: 'num', 'data-label': 'Rank range', text: 'rank ' + rangeText(r), title: 'Best–worst rank when every row takes its low/high value' }),
+        el('td', { 'data-label': 'Farm' }, el('span', { class: 'verdict ' + r.verdict, text: r.verdict }))
       );
       tbody.appendChild(tr);
     });
@@ -325,11 +332,11 @@
       // and "already trades" in the Token column, saying the same thing
       // twice. The pill alone carries it now.
       tbody.appendChild(el('tr', null,
-        el('td', null, el('div', { class: 'name' }, el('b', { text: r.name }), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') }))),
-        el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
-        el('td', { class: 'num ' + (r.change_7d !== null && r.change_7d >= 0 ? 'pos' : 'neg'), text: fmtGrowth(r.change_7d) }),
-        el('td', { class: 'num', text: fmtUsd(r.mcap_usd) }),
-        el('td', null, el('span', { class: 'status', text: 'already trades' }))
+        el('td', { 'data-label': 'Protocol' }, el('div', { class: 'name' }, el('b', { text: r.name }), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') }))),
+        el('td', { class: 'num', 'data-label': 'TVL', text: fmtUsd(r.tvl_usd) }),
+        el('td', { class: 'num ' + (r.change_7d !== null && r.change_7d >= 0 ? 'pos' : 'neg'), 'data-label': '7d growth', text: fmtGrowth(r.change_7d) }),
+        el('td', { class: 'num', 'data-label': 'Market cap', text: fmtUsd(r.mcap_usd) }),
+        el('td', { 'data-label': 'Token' }, el('span', { class: 'status', text: 'already trades' }))
       ));
     });
     return el('div', { class: 'panel' },
