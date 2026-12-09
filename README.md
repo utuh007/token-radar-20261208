@@ -21,7 +21,9 @@ runtime from the snapshot itself, on a deterministic train/test split:
   factor, times 7-day growth, times maturity (age with no token), times chain
   breadth.
 - **Launch odds**: a logistic regression on whether a protocol records a
-  token, from log TVL, age, growth, chain count and its category's token rate.
+  token, from log TVL, age, growth, chain count and its category's token rate,
+  plus six interaction features (log TVL × age, growth², log TVL²,
+  age-missing flag, positive-growth flag, log chains × age) — v2, radar-3.
 - **Held-out test** (test split the fit never saw): the dashboard states the
   size curve's median |log error| and the odds model's AUC and Brier score
   plainly. The odds are modest — the page says so.
