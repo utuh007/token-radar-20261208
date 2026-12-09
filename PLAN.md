@@ -297,3 +297,140 @@ verdict counts move only because the odds moved.
 - README: model heading and bullets updated to radar-4 / v3, including
   the held-out numbers.
 - Local commit only; NOT pushed to GitHub, NOT submitted.
+
+## v5 — dashboard polish (2026-12-09, winterburn: "lanjutkan agar tidak ada cacat sedikitpun dan bisa menaikkan rate untuk memenangkan bounty")
+
+Context: the model plateaued in v4 (AUC 0.7636, no idea beat v3), and v3 is
+already submitted as the safeguard. This run changes NO model, ranking, or
+board numbers — dashboard presentation only, so the judge's screenshots read
+cleanly. Skills followed: frontend-ui-engineering, ui-verification,
+browser-automation (headless Chromium at the 1440x900 gate size; Playwright
+is not installed, so probes ran through CDP against the cached Chromium
+binary, and layout-shift / failure-injection / web-vitals probes are
+`unknown` under that driver, never a pass).
+
+### Audit: how the judge sees it (live headless Chromium, 1440x900, before fixes)
+
+Probes run before any fix: console errors — none; horizontal overflow at
+1440/768/390 — none; overflowing elements — none; 178 rows rendered, 6
+visible at 1440x900; `#q=hive` DOES filter (1 row shown), so the morning
+note that it does not filter did not reproduce and is not a defect.
+
+| # | Defect found | Evidence | Fix |
+|---|---|---|---|
+| D1 | Rank range reads backwards in 61 of 178 rows: "rank 4–1", "24–3", "59–28" | DOM count 61; board + filtered shots | Display best–worst (min–max): "rank 1–4". Board data unchanged — rank_low is the rank at the low value, rank_high at the high value; only the display orders them. Header + detail drawer + title tooltip explain it. |
+| D2 | Launch odds shown with a "+" sign: "+58%", "+22%" | DOM odds sample | Probability, not a change: "58%", "22%". Growth keeps its "+" in fmtGrowth. |
+| D3 | Expected-value bar rescales to the filtered list's max: Steakhouse 100% under Risk Curators, 88% on the full board | Filtered probe: bars 100%/57% | Bars scale to the board's global maximum in every view (88%/50% after). |
+| D4 | Detail drawer: only 5 of 7 farm steps visible at 1440x900 (scrollH 1108 vs clientH 894); step 6 cut mid-line, step 7 invisible in the judge screenshot | Drawer measurement | Cost now flows inline after each step's action instead of on its own line, plus tighter drawer padding/sections/gaps. After: scrollH 898 vs 894, all 7 steps visible, last step bottom 885. |
+| D5 | Table caption centred (-webkit-center), reading as a stray centred line above the header, in both tables | Computed style + shots | Caption left-aligned with column padding. |
+| D6 | Sort indicators are a plain letter "v"/"^" — reads as a typo; sort header buttons only 18px tall | DOM targets | Real arrows "↓"/"↑"; buttons padded to a 24px minimum hit area. |
+| D7 | Evidence card 4 prints the whole size-curve formula in the big-number slot and wraps awkwardly; card 2's label orphans "(lower is better)" alone on line 2 | Board shot | Card 4 now shows the slope "0.59" with label "Size-curve slope: log(mcap) per log(TVL), fitted on 389 train protocols" (full formula stays in the model panel). Brier label shortened to "Brier score, held out (lower is better)" — one line. |
+| D8 | Live tab ignored the Search/Category controls while they still showed a selection (Risk Curators selected, all 24 live rows shown) | Live probe | Same filter now applies to the live tab; count updates. Note: 0 live protocols are Risk Curators, so that combination honestly shows the empty state with a Clear filters button. |
+| D9 | "Farm verdicts: FARM" label reads as a truncated sentence | Board shot | Label is now "FARM verdicts". |
+| D10 | Narrow widths: at 768px the search field truncated ("Search name, category or cha"), the Farm column sat off-screen, and after the first fix the tab buttons split across two lines ("Pre-" / "token"); at 390px the brand wrapped to two lines and the top meta stacked awkwardly | 768/390 shots + measurements | ≤900px: controls wrap to two rows, fields shrink, table cells tighten, brand stays on one line, meta left-aligns under it, tabs never wrap. After: search field 355px at 768px, tabs 30px single-line, no horizontal scroll at 768 or 390. (The 8-column table still scrolls horizontally at 768 — intended; the Farm column is reachable and partially visible as a scroll cue.) |
+| D11 | "7d" column header ambiguous | Board shot | "7d growth". |
+| D12 | Live table's Status column printed "live" in every row while the Token column said "already trades" — the same fact twice | Live shot | Status column removed; the pill alone carries it. |
+| — | Stale comments: app.js/app.css headers still said "radar-2" | Source read | Headers updated to radar-4. No behaviour change. |
+
+Not fixed, deliberately:
+- The model panel sits below the fold, so the board screenshot never shows
+  it. Moving it above the board would push the board down in the judge's
+  first screenshot; the lede + evidence cards already carry the formula,
+  stats, and the honest "modest odds" note.
+- The detail drawer still scrolls 4px (scrollH 898 vs clientH 894) — all 7
+  steps are visible, so this is not a defect, just the drawer's scrollbar.
+- At 768px the board table scrolls horizontally — the 8-column table cannot
+  fit 768px without it; the wrap is intentional (table-wrap overflow-x auto).
+
+### v5 verification (real run, main.ts)
+- Board and data byte-identical to v3: main.ts run twice into separate dirs
+  (diff -r clean), board.json identical to out/board.json, same top 3 and
+  held-out stats (AUC 0.7636, Brier 0.1981, median |log error| 1.1622).
+  Model, ranking, verdicts, stats unchanged.
+- Screenshots retaken fresh in headless Chromium (cached Playwright binary,
+  1440x900, served from out/): 1-board.png 147,939 bytes, 2-detail.png
+  249,225 bytes, 3-filtered.png 150,950 bytes. Each read back visually.
+  All under 512 KiB. Clearing re-run (same CDP probes, fresh browser):
+  rangeReversed 0 (was 61), odds "58%"/"22%"/"44%", caption align left,
+  detail 7/7 steps visible, filtered bars 88%/50%, live tab filtered,
+  no console errors, no horizontal overflow at 1440/768/390.
+  One process note: a stale Chromium instance held the CDP port during the
+  first clearing re-run and served the old page — killed it with a
+  bracket-trick pkill (plain `pkill -f chrome...` matches its own shell)
+  and re-ran clean.
+- Gate checker: ALL 13 rows PASS, dossier 768,364 bytes (was 747,367 —
+  +20,997, mostly the larger detail screenshot; still far under the
+  1,572,864 cap and a small cost against the size tie-break for a drawer
+  the judge can now actually read). Dashboard source 36,127 bytes (cap 65,536).
+- `makefun check`: 5 passed, 1 failed — transcripts_present, expected
+  with no bundle yet; 15 skipped, 5 checked at submission. Same as v3.
+  The kit level notice (162 vs 171, download again) was ignored again.
+- README unchanged: no stat or label in it changed (the 0.59 slope is the
+  existing size_curve_b, already in the README's formula).
+- Local commit only; NOT pushed to GitHub, NOT submitted. The safeguard
+  submission 01a25908-2507-7395-a0df-0e02d153aebd (v3) remains the counting
+  entry unless winterburn approves uploading this polish and submitting it.
+
+## v4 — radar-5 attempt (2026-12-09, winterburn: "lanjut v4")
+
+Context: v3 was submitted as a safeguard (submission
+01a25908-2507-7395-a0df-0e02d153aebd, commit 222611b2, passed server
+checks, named "Lucid Echo 1ZG8T"). v4 was an attempt to beat it before
+the Sun 2026-12-14 18:00 WITA close; if it failed, v3 stays the counting
+entry. A Python mirror (/tmp/v4-exp.py) was built from the v3 mirror and
+verified to reproduce v3 exactly (AUC 0.7636, Brier 0.1981, median
+|log error| 1.1622) before any idea was tried. Every idea was measured
+on the same held-out split and the same 4 robustness splits. Adoption
+rule for v4: keep a change only if it beats v3 on held-out AUC AND
+median |log error| (both, or AUC +0.01 with log error not worse by
+>0.03); a size-curve change additionally had to not worsen the reverse
+split. Per-split errors/AUCs in brackets are [orig, rev, mod3-0,
+mod3-1, mod3-2].
+
+### What was tried
+
+| Try | Held-out AUC | Brier | Median \|log err\| | Verdict |
+|---|---|---|---|---|
+| v3 (radar-4) | 0.7636 | 0.1981 | 1.1622 | baseline |
+| Size: CEX down-weight 0.5 in fit | 0.7636 | 0.1981 | 1.1389 | rejected: held-out −0.023 but reverse 1.3528 vs 1.2456 (+0.107) and meanErr 1.1986 vs 1.1731 — fails no-worsening-reverse |
+| Size: CEX down-weight 0.25 | 0.7636 | 0.1981 | 1.1239 | rejected: held-out −0.038 but reverse 1.3139 (+0.068), meanErr 1.1909 — fails the rule |
+| Size: CEX weight 0 (exclude, v3 retest) | 0.7636 | 0.1981 | 1.1059 | rejected, same as v3: reverse 1.2637 (+0.018), meanErr 1.1627 — the flagged L2 0.05 + exclude-CEX combination still fails the reverse-split rule on retest, so it stays not adopted |
+| Size: CEX outlier-only exclusion, \|log residual\| > 1.5 | 0.7636 | 0.1981 | 1.2158 | rejected, worse on held-out too (reverse 1.3351) |
+| Size: CEX outlier-only exclusion, \|log residual\| > 1.0 | 0.7636 | 0.1981 | 1.1059 | rejected: same held-out as full exclusion (same rows removed), reverse 1.2990 (+0.053) — fails the rule; meanErr 1.1578 is the only split-mean that improves, not enough against a worse reverse |
+| Size: category factor small-sample fallback to global median, k = 3 (n < 5) | 0.7636 | 0.1981 | 1.2631 | rejected, much worse — the raw per-category median was right; shrinking small categories toward the global median reintroduces v1's shrinkage error |
+| Size: category factor fallback k = 5 (n < 5) | 0.7636 | 0.1981 | 1.2928 | rejected, worse still |
+| Size: pooled chain tiers (1 / 2–3 / 4+ chains) after category factor | 0.7636 | 0.1981 | 1.2928 | rejected, much worse (reverse 1.4421) — chain count is already in the chain multiplier; a second chain factor double-counts it |
+| Size: category fallback k = 3 + chain tiers | 0.7636 | 0.1981 | 1.3282 | rejected, worst of the size tries |
+| Odds: inter4 (+logTVL×cat, growth×age, age², logChains², cat², growth-missing flag), L2 0.05 | 0.7482 | 0.2050 | 1.1622 | rejected, worse on held-out AUC and Brier, meanAUC 0.7524 vs 0.7579 |
+| Odds: inter4b (+logTVL×cat, age² only), L2 0.05 | 0.7612 | 0.1994 | 1.1622 | rejected: held-out AUC −0.0024, below the +0.01 adoption bar; meanAUC 0.7581 vs 0.7579 is a wash, not a win |
+| Odds: inter4c (+logTVL×cat, growth×age, logChains²), L2 0.05 | 0.7520 | 0.2028 | 1.1622 | rejected, worse |
+
+### v4 outcome: NOT adopted — v3 stays
+No v4 idea beat v3 on the adoption rule, so **no model code was
+changed**: lib/model.ts and main.ts are byte-identical to the v3
+commit 33c1f4d, MODEL_VERSION stays radar-4, and the board is
+unchanged (top 3 Hive $31,128,857 / Steakhouse $27,389,543 / USDD
+$20,183,993; 17 FARM / 22 MARGINAL / 139 SKIP; 178 rows). Nothing was
+forced into a v4: the honest result is that the model has plateaued
+around AUC 0.76 on this snapshot's ten fields — v1→v2 gained +0.030
+AUC, v2→v3 +0.010, v3→v4 nothing, and every size-curve variant that
+helps the held-out split hurts the reverse split, which is the
+signature of having extracted about all the signal the ten fields
+hold. The remaining gap to ~0.80 is not closable from this snapshot
+alone; further gains would need new data the snapshot does not carry.
+- Screenshots NOT retaken (board unchanged) — the v3 browser captures
+  remain the current ones.
+- main.ts re-run twice into /tmp/radar-v4-out1 and /tmp/radar-v4-out2
+  to confirm no change: byte-identical (diff -r clean), board.json
+  identical to out/board.json, same top 3 and held-out stats as v3
+  (AUC 0.7636, Brier 0.1981, median |log error| 1.1622).
+- Gate checker and `makefun check` NOT re-run: no file the gate reads
+  changed except this PLAN.md section, and the v3 results stand
+  (13 rows PASS, dossier 747,367 bytes; check 5 passed /
+  transcripts_present fails pre-bundle). A fresh bundle would be
+  needed only if a new submission were made.
+- README unchanged (still radar-4 / v3 numbers, which are the
+  submitted numbers).
+- Local commit only; NOT pushed to GitHub, NOT submitted. The
+  safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd remains
+  the counting entry unless winterburn approves a different one.
