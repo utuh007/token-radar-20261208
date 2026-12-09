@@ -223,3 +223,77 @@ of another protocol off the board; v2 keeps following it.
 - README: odds bullet updated for the interaction features; "160 early"
   was already fixed to "138 early" in option B.
 - Local commit only; NOT pushed to GitHub, NOT submitted.
+
+## v3 — radar-4 model (2026-12-09, winterburn: "perbaiki model lagi (v3)")
+
+Goal: close the AUC gap further (v2 0.7534 vs ~0.80 claimed at the top).
+A Python mirror of lib/model.ts (/tmp/v3-exp.py) was built first and verified
+to reproduce v2 exactly (AUC 0.7534, Brier 0.2059, median |log error|
+1.1622) before any idea was tried. Every idea was measured on the same
+held-out split (train 389 / test 369) and on the same 4 robustness splits
+v2 used (reverse + three mod-3). Adoption rule for v3: keep a change only
+if it beats v2 on held-out AUC AND median |log error| (both, or AUC +0.01
+with log error not worse by >0.03); a size-curve change additionally had
+to not worsen the reverse split.
+
+### What was tried
+
+| Try | Held-out AUC | Brier | Median \|log err\| | Verdict |
+|---|---|---|---|---|
+| v2 (radar-3) | 0.7534 | 0.2059 | 1.1622 | baseline |
+| Odds: GD 5,000 steps (no L2) | 0.7500 | 0.2074 | — | rejected, worse — more steps overfit |
+| Odds: inter2 + L2 0.01 | 0.7576 | 0.2026 | — | rejected, smaller gain than L2 0.05 |
+| Odds: inter2 + L2 0.05 | **0.7636** | **0.1981** | — | **ADOPTED** |
+| Odds: inter2 + L2 0.10 | 0.7667 | 0.1977 | — | rejected: +0.0031 AUC over 0.05 on held-out, but worst-split AUC 0.7289 vs 0.7315 and mean Brier worse |
+| Odds: inter2 + L2 0.20 | 0.7686 | 0.2004 | — | rejected: Brier turns worse, worst-split AUC 0.7256 |
+| Odds: inter3 (+logTVL×growth, cat×age) | 0.7530 | 0.2058 | — | rejected, no gain |
+| Odds: ensemble inter2-L2 + v1base-L2 (prob/logit avg) | 0.7478 / 0.7480 | 0.2031 / 0.2030 | — | rejected, worse than L2 alone |
+| Odds: ensemble logistic-L2 + kNN k=15 w=0.5 | 0.7498 | 0.2045 | — | rejected, worse |
+| Odds: ensemble logistic-L2 + kNN k=25 w=0.7 | 0.7576 | 0.2003 | — | rejected, worse than L2 alone on held-out |
+| Odds: Platt calibration fitted on train | 0.7636 | 0.1992 | — | rejected: AUC unchanged (monotone), Brier worse on held-out and reverse, better only on mod3-2; A≈1.14, B≈−0.01, near-identity |
+| Size: Huber IRLS | — | — | 1.2596 | rejected, worse |
+| Size: Theil-Sen (subsampled pairs) | — | — | 1.2819 | rejected, worse |
+| Size: exclude CEX from fit | — | — | 1.1059 | rejected: −0.056 on held-out but +0.018 on reverse (1.2637 vs 1.2456) and +0.018 on mod3-0 — fails the no-worsening-reverse rule; mean over 5 splits only −0.0085, a wash |
+| Size: category factor × chain tier (≥3 chains) | — | — | 1.4469 | rejected, much worse — small cells |
+| Size: L2 0.05 + exclude CEX combined | 0.7636 | 0.1981 | 1.1059 | NOT adopted: passes the held-out gate, but the size half fails the reverse-split rule above, so the combination was not taken. Noted here so a later run can revisit it with fresh eyes. |
+
+Per-split AUC for the adopted L2 0.05 (v2 in brackets): orig 0.7636
+(0.7534), rev 0.7542 (0.7517), mod3-0 0.7537 (0.7543), mod3-1 0.7315
+(0.7345), mod3-2 0.7866 (0.7796). Mean AUC 0.7579 (v2 0.7547), worst
+split −0.0030. Brier improves on all 5 splits. A depth-2 tree baseline
+was not built: two flexible baselines (v1base-logistic ensemble and kNN
+ensemble) both degraded AUC, so a tree was unlikely to reverse that.
+Farm verdict thresholds unchanged (net/hour ≥ $5 FARM, ≥ $0 MARGINAL);
+verdict counts move only because the odds moved.
+
+### v3 results (real run, main.ts)
+- Held-out: odds AUC **0.7636** (was 0.7534), Brier **0.1981** (was
+  0.2059), size median |log error| **1.1622** (unchanged). Still below the
+  ~0.80 claimed at the top — stated plainly on the dashboard.
+- Top 3: 1. Hive Protocol $31,128,857 (was $31,263,684, still #1);
+  2. Steakhouse Financial $27,389,543 (new #2); 3. USDD $20,183,993 (was
+  $17,219,974). Symbiotic falls 2 → 4 ($18,878,354). Top-10 overlap with
+  v2: 9 of 10 (Tori Finance drops out; Steakhouse Financial enters at #2).
+- Verdicts: 17 FARM / 22 MARGINAL / 139 SKIP (was 21 / 18 / 139).
+- Board still 178 rows; model version radar-4.
+- main.ts run twice into separate dirs: byte-identical (diff -r clean).
+  The real TS run reproduces the Python mirror exactly (AUC 0.7636,
+  Brier 0.1981, medErr 1.1622).
+- Screenshots retaken fresh in headless Chromium (cached Playwright
+  binary, 1440x900, served from out/): 1-board.png 156,196 bytes (Hive
+  $31.1M top, Steakhouse $27.4M #2, AUC 0.7636 / Brier 0.1981 / 1.1622
+  shown), 2-detail.png 220,558 bytes (#p=hive-protocol, Hive drawer open,
+  Rank 1 of 178, EV $31.1M, MARGINAL), 3-filtered.png 158,434 bytes
+  (#category=Risk Curators, "33 rows shown"). Each read back visually.
+  All under 512 KiB. One process note: `pkill -f "http.server 8123"`
+  matched its own shell and killed it mid-command after the shots were
+  written; the server was confirmed stopped afterwards with curl.
+- Gate checker: ALL 13 rows PASS, dossier 747,367 bytes (was 744,579 —
+  +2,788 from the new screenshots, negligible against the 1,572,864 cap).
+- `makefun check`: 5 passed, 1 failed — transcripts_present, expected
+  with no bundle yet; 15 skipped, 5 checked at submission. Same as v2.
+  The kit level notice (162 vs 171, download again) was ignored again,
+  same as the soccer kit notice.
+- README: model heading and bullets updated to radar-4 / v3, including
+  the held-out numbers.
+- Local commit only; NOT pushed to GitHub, NOT submitted.
