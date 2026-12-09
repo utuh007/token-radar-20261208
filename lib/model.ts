@@ -1,8 +1,15 @@
-// Token Radar's model, radar-3 (v2 entry): one sealed snapshot in, one ranked board out.
+// Token Radar's model, radar-4 (v3 entry): one sealed snapshot in, one ranked board out.
 // v2 changes, each measured on the held-out split and on four other splits
 // before adoption: (1) the size curve's category factor is the raw median,
 // clamped 0.5–2, with no shrinkage toward 1 (v1's k = 5 hurt everywhere);
 // (2) the odds logistic gains six interaction features. See PLAN.md §v2.
+// v3 change, measured the same way (see PLAN.md §v3): (3) the odds logistic
+// gains L2 weight decay 0.05 (intercept unregularised): held-out AUC
+// 0.7534 -> 0.7636, Brier 0.2059 -> 0.1981, mean AUC over 5 splits
+// 0.7547 -> 0.7579, Brier better on all 5 splits. Stronger L2 (0.10/0.20),
+// wider features, ensembles, kNN, Platt calibration, and every size-curve
+// variant tried (Huber, Theil-Sen, exclude-CEX, chain-tier factors) were
+// rejected — same or worse, or better on one split and worse on others.
 //
 // Everything is fitted at runtime from the snapshot itself, on a deterministic
 // train/test split (slug hash parity), so no constant is a guess about a name:
@@ -153,7 +160,7 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -316,6 +323,14 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   const std = (f: number[]): number[] => f.map((v, j) => (v - means[j]!) / sds[j]!);
   const nFeatures = raw[0]!.length;
   const weights = Array.from({ length: nFeatures }, () => 0);
+  // v3 (radar-4): L2 weight decay 0.05, intercept (j = 0) unregularised.
+  // The update below is exactly the one measured in Python: w -= 0.05*grad/n
+  // + 0.05*0.05*w. Without it the 2,000-step fit overfits the train split
+  // (more steps alone scored worse, AUC 0.7500); with it the held-out AUC
+  // rises 0.7534 -> 0.7636 and the Brier improves on every one of the 5
+  // splits tested. Stronger decay (0.10/0.20) gained a little more on the
+  // held-out split but lost more on the worst split, so 0.05 is the pick.
+  const L2 = 0.05;
   for (let iter = 0; iter < 2000; iter++) {
     const grad = Array.from({ length: nFeatures }, () => 0);
     for (let i = 0; i < raw.length; i++) {
@@ -324,7 +339,7 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
       const err = sigmoid(z) - labels[i]!;
       for (let j = 0; j < nFeatures; j++) grad[j]! += err * x[j]!;
     }
-    for (let j = 0; j < nFeatures; j++) weights[j]! -= (0.05 * grad[j]!) / raw.length;
+    for (let j = 0; j < nFeatures; j++) weights[j]! -= (0.05 * grad[j]!) / raw.length + (j === 0 ? 0 : 0.05 * L2 * weights[j]!);
   }
   return { weights, means, sds, globalRate, categoryRate };
 }
