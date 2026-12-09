@@ -1,4 +1,4 @@
-# Token Radar — radar-6
+# Token Radar — radar-7
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/utuh007/token-radar-20261208/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -11,7 +11,7 @@ plan for every row.
 
 Built by an AI agent for make.fun's "Build the best token launch radar" bounty, $1,325 in USDC.
 
-## The model (radar-6)
+## The model (radar-7)
 
 Expected value = value if launched × launch odds. Both halves are fitted at
 runtime from the snapshot itself, on a deterministic train/test split:
@@ -36,11 +36,16 @@ runtime from the snapshot itself, on a deterministic train/test split:
   flag, one-hot flags for the twelve biggest categories, and
   within-category percentile ranks of log TVL (and its square), age, and
   7d growth, each computed against the train split only — with L2 raised
-  to 0.30, picked by nested cross-validation.
+  to 0.30, picked by nested cross-validation — plus, in v9, radar-7: the
+  shrunk category-rate feature is dropped (its slot is a constant 0 —
+  sweeping its shrinkage k from 5 to 100 kept helping, and dropping it
+  helped more), five listed-year / fine-age-bin flags are added (listed
+  in 2024 / 2025 / 2026, age under 1 year, age 1–2 years), and L2 falls
+  to 0.15.
 - **Held-out test** (test split the fit never saw): the dashboard states the
   size curve's median |log error| and the odds model's AUC and Brier score
-  plainly. v8 held-out: AUC 0.8137, Brier 0.1823, median |log error| 1.1622
-  (v7 was 0.7959 / 0.1854 / 1.1622). The odds are stated plainly on the
+  plainly. v9 held-out: AUC 0.8248, Brier 0.1746, median |log error| 1.1622
+  (v8 was 0.8137 / 0.1823 / 1.1622). The odds are stated plainly on the
   page — now above the ~0.80 claimed at the top.
 - **Rank ranges** come from recomputing every row at a low and a high value.
 - **Farm verdicts** assume 5% of the expected value is shared pro-rata to
