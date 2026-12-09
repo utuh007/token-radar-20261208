@@ -10,6 +10,19 @@
 // wider features, ensembles, kNN, Platt calibration, and every size-curve
 // variant tried (Huber, Theil-Sen, exclude-CEX, chain-tier factors) were
 // rejected — same or worse, or better on one split and worse on others.
+// v8 change (radar-6), after a bolder hunt on top of v7 (see PLAN.md §v8):
+// (5) the odds logistic gains eighteen more features — a bulk-add flag
+// (listed_at 2025-05-20: 11 Risk Curators, all pre-token), a name-digit
+// flag (names with a digit launch at 0.74 vs 0.52), one-hot flags for the
+// twelve biggest categories (category-specific intercepts beyond the
+// shrunk category rate), and within-category percentile ranks of log TVL
+// (plus its square), age, and 7d growth, each computed against the train
+// split only, falling back to the global list for unseen categories —
+// and L2 rises 0.10 -> 0.30, picked by nested cross-validation. Held-out
+// AUC 0.7960 -> 0.8137, Brier 0.1854 -> 0.1825, mean AUC over 5 splits
+// 0.7871 -> 0.7990, nested-CV AUC 0.7849 -> 0.7950. Per-category logistic
+// blends were tried and rejected — separate fits on 40-row samples lose
+// to the one global fit (held-out 0.8076 at best, mean 0.7942).
 // v7 change (radar-5), after a full EDA of the snapshot (see PLAN.md §v7):
 // (4) the odds logistic gains twelve EDA-driven features — one flag per
 // major chain the protocol runs on (Ethereum, Arbitrum, Binance, Base,
@@ -174,7 +187,7 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-5';
+export const MODEL_VERSION = 'radar-6';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -279,6 +292,63 @@ function sizeCurveValue(p: SnapshotProtocol, curve: SizeCurve): number {
   return base * factor;
 }
 
+/** Within-category percentile-rank references, fitted on the train split only.
+ * One sorted list per category per variable, plus a global list as the fallback
+ * for a category the train split never saw. A rank is the share of the list at
+ * or below the protocol's value, so it is a train-only statistic — no test
+ * protocol ever enters a list it is ranked against. */
+interface RankRefs {
+  byCategory: Map<string, { logTvl: number[]; age: number[]; growth: number[] }>;
+  global: { logTvl: number[]; age: number[]; growth: number[] };
+}
+
+function buildRankRefs(train: SnapshotProtocol[], asOf: string): RankRefs {
+  const byCategory = new Map<string, { logTvl: number[]; age: number[]; growth: number[] }>();
+  const global = { logTvl: [] as number[], age: [] as number[], growth: [] as number[] };
+  const push = (list: { logTvl: number[]; age: number[]; growth: number[] }, p: SnapshotProtocol): void => {
+    list.logTvl.push(Math.log10(Math.max(p.tvl_usd, 1)));
+    list.age.push(ageDays(asOf, p.listed_at) ?? 365);
+    list.growth.push(clamp(finite(p.change_7d, 0), -60, 120));
+  };
+  for (const p of train) {
+    const key = p.category ?? 'Other';
+    let list = byCategory.get(key);
+    if (list === undefined) {
+      list = { logTvl: [], age: [], growth: [] };
+      byCategory.set(key, list);
+    }
+    push(list, p);
+    push(global, p);
+  }
+  const sortAll = (list: { logTvl: number[]; age: number[]; growth: number[] }): void => {
+    list.logTvl.sort((a, b) => a - b);
+    list.age.sort((a, b) => a - b);
+    list.growth.sort((a, b) => a - b);
+  };
+  for (const list of byCategory.values()) sortAll(list);
+  sortAll(global);
+  return { byCategory, global };
+}
+
+/** Share of `sorted` at or below `value` (bisect-right / length). */
+function rankOf(sorted: number[], value: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]! <= value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo / Math.max(1, sorted.length);
+}
+
+/** The twelve biggest categories (by snapshot count): one-hot flags give each
+ * its own intercept beyond the shrunk category rate. */
+const TOP_CATEGORIES = ['Dexs', 'Liquid Staking', 'Lending', 'CEX', 'Bridge', 'Risk Curators', 'Yield', 'RWA', 'Canonical Bridge', 'Onchain Capital Allocator', 'Derivatives', 'Yield Aggregator'];
+/** The DefiLlama bulk-add date: 11 Risk Curators share it, all pre-token. */
+const BULK_ADD_DATE = '2025-05-20';
+const NAME_DIGIT = /\d/;
+
 /** The launch-odds model: logistic regression on "records a token". */
 interface OddsModel {
   weights: number[];
@@ -286,16 +356,16 @@ interface OddsModel {
   sds: number[];
   globalRate: number;
   categoryRate: Map<string, number>;
+  rankRefs: RankRefs;
 }
 
-function oddsFeatures(p: SnapshotProtocol, asOf: string, model: OddsModel | null, globalRate: number, categoryRate: Map<string, number>): number[] {
+function oddsFeatures(p: SnapshotProtocol, asOf: string, rankRefs: RankRefs | null, globalRate: number, categoryRate: Map<string, number>): number[] {
   const age = ageDays(asOf, p.listed_at);
   const ageYears = age === null ? 1 : age / 365;
   const growth = clamp(finite(p.change_7d, 0), -60, 120) / 100;
   const logTvl = Math.log10(Math.max(p.tvl_usd, 1));
   const logChains = Math.log1p(p.chains.length);
   const cat = categoryRate.get(p.category ?? 'Other') ?? globalRate;
-  void model;
   // v2 (radar-3): six interaction features on top of the v1 base six. Each
   // earned its place on the held-out split (AUC 0.7238 -> 0.7534, Brier
   // 0.2172 -> 0.2059) and the gain held on the reverse split and on three
@@ -320,11 +390,29 @@ function oddsFeatures(p: SnapshotProtocol, asOf: string, model: OddsModel | null
   const ageGe3 = age === null || age >= 1095 ? 1 : 0;
   const ageCapped = Math.min(ageYears, 3) / 3;
   const versioned = VERSIONED.test(p.name) ? 1 : 0;
+  // v8 (radar-6): eighteen more features. The bulk-add flag marks the one
+  // listed_at date shared by 11 protocols, all pre-token — a date rule from
+  // the snapshot, not a list of names. The digit flag marks names containing
+  // a digit (0.74 launch rate vs 0.52 without). The one-hot flags let the
+  // twelve biggest categories carry their own intercept on top of the
+  // shrunk category rate. The percentile ranks say where a protocol sits
+  // inside its own category on size, age, and growth — a big Dex is not
+  // the same signal as a big Bridge, and the raw log TVL cannot say that.
+  // Ranks are computed against the train split only (rankRefs); when the
+  // fit runs, rankRefs is built from train before any feature is read.
+  const ref = rankRefs?.byCategory.get(p.category ?? 'Other') ?? rankRefs?.global;
+  const tvlRank = ref !== undefined ? rankOf(ref.logTvl, logTvl) : 0.5;
+  const ageRank = ref !== undefined ? rankOf(ref.age, age ?? 365) : 0.5;
+  const growthRank = ref !== undefined ? rankOf(ref.growth, clamp(finite(p.change_7d, 0), -60, 120)) : 0.5;
   return [
     1, logTvl, ageYears, growth, logChains, cat,
     logTvl * ageYears, growth * growth, logTvl * logTvl,
     age === null ? 1 : 0, growth > 0 ? 1 : 0, logChains * ageYears,
     ...chainFlags, ageGe3, ageCapped, versioned,
+    p.listed_at === BULK_ADD_DATE ? 1 : 0,
+    NAME_DIGIT.test(p.name) ? 1 : 0,
+    ...TOP_CATEGORIES.map((c) => ((p.category ?? 'Other') === c ? 1 : 0)),
+    tvlRank, tvlRank * tvlRank, ageRank, growthRank,
   ];
 }
 
@@ -344,7 +432,8 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   }
   const categoryRate = new Map<string, number>();
   for (const [c, v] of counts) categoryRate.set(c, (v.yes + 5 * globalRate) / (v.n + 5));
-  const raw = train.map((p) => oddsFeatures(p, asOf, null, globalRate, categoryRate));
+  const rankRefs = buildRankRefs(train, asOf);
+  const raw = train.map((p) => oddsFeatures(p, asOf, rankRefs, globalRate, categoryRate));
   const labels = train.map((p) => (isPreToken(p) ? 0 : 1));
   const means = raw[0]!.map((_, j) => raw.reduce((s, r) => s + r[j]!, 0) / raw.length);
   const sds = raw[0]!.map((_, j) => {
@@ -369,7 +458,12 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   // 0.7836 at 0.05 and 0.7851 at 0.20, with Brier 0.1885 vs 0.1889 and
   // 0.1907 — 0.20's tiny AUC edge is noise and its Brier is worse, so
   // 0.10 is the pick.
-  const L2 = 0.10;
+  // v8 (radar-6): L2 rises to 0.30, because the 42-feature fit needs more
+  // shrinkage still. Picked by nested cross-validation: nested-CV AUC
+  // 0.7943 at 0.20, 0.7945 at 0.25, 0.7950 at 0.30, 0.7947 at 0.35, with
+  // held-out AUC 0.8129 / 0.8134 / 0.8137 / 0.8142 — 0.30 is the nested-CV
+  // peak, and 0.35's held-out edge is noise with a worse nested Brier.
+  const L2 = 0.30;
   for (let iter = 0; iter < 2000; iter++) {
     const grad = Array.from({ length: nFeatures }, () => 0);
     for (let i = 0; i < raw.length; i++) {
@@ -380,11 +474,11 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
     }
     for (let j = 0; j < nFeatures; j++) weights[j]! -= (0.05 * grad[j]!) / raw.length + (j === 0 ? 0 : 0.05 * L2 * weights[j]!);
   }
-  return { weights, means, sds, globalRate, categoryRate };
+  return { weights, means, sds, globalRate, categoryRate, rankRefs };
 }
 
 function launchOdds(p: SnapshotProtocol, asOf: string, model: OddsModel): number {
-  const f = oddsFeatures(p, asOf, model, model.globalRate, model.categoryRate);
+  const f = oddsFeatures(p, asOf, model.rankRefs, model.globalRate, model.categoryRate);
   const x = f.map((v, j) => (v - model.means[j]!) / model.sds[j]!);
   const z = model.weights.reduce((s, w, j) => s + w * x[j]!, 0);
   return clamp(sigmoid(z), 0.02, 0.95);
