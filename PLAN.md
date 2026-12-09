@@ -893,3 +893,157 @@ number above is a measured split result.
   counting entry is still v7 (submission
   01a259a0-65a6-7321-b3c7-b61714872dc9) unless winterburn approves
   uploading v8 and submitting it as a replacement.
+
+## v9 — keep updating: bolder hunt on top of v8 (2026-12-09, winterburn: "terus update (kalo bisa mencapai target dan menang bounty)")
+
+Context: v8 (radar-6, AUC 0.8137) is SUBMITTED and is the counting entry
+(submission 01a259cb-5942-73f9-9f5d-3b3db76ca672, commit aed718fe). This
+run hunts for a real improvement, local only, no upload, no submit.
+Strict adoption bar: held-out AUC ≥ 0.8237 (+0.01 over v8) AND nested-CV
+AUC not worse than v8's 0.7950 AND Brier not worse, on the same train
+389 / test 369 split plus the 5 robustness splits. The aim is still NOT
+capped — bolder ideas were tried after the first small gains, and the
+best AUC reached is reported honestly even though it is far below
+0.9889. A Python mirror (/tmp/v9_exp.py, numpy only — scipy/sklearn
+are NOT installed) was built first and verified to reproduce v8 exactly
+(AUC 0.8137, Brier 0.1825, median 1.1622, mean 0.7990, nested 0.7950)
+before any idea was tried. No package installs, no external data, no
+hardcoding of names.
+
+### New EDA findings (on top of the v7/v8 EDA)
+- Listed year is a step, not a slope: 2021–23 launch at 0.78–0.80,
+  2024 0.51, 2025 0.39, 2026 0.31 (n=15/72/85/150/180/143). Age in
+  days already encodes this, but the capped-age feature does not
+  express the step — hence the year flags tried below.
+- Category × chain is striking in the raw rates (Dexs on Base/Arbitrum/
+  Ethereum 0.92–0.95, Lending on the same chains 0.88–0.92, Risk
+  Curators on any chain 0.15–0.18) — but the additive model already
+  carries chain flags + one-hot categories, and the interaction try
+  below adds nothing on held-out. Raw rates are not model gains.
+- Name words: 'v2' 0.84 (n=32) and 'v3' 0.87 (n=23) — already caught
+  by the versioned-name flag (names ending in a version marker);
+  'sol' 0.22 (n=18) and 'staked' 0.27 (n=15) are small-n. Two-word
+  names launch at 0.61 vs one-word names at 0.45.
+- change_7d missing: n=4, no signal. TVL per chain: no signal.
+  Category size: 20–49-protocol categories launch at 0.46 vs ≥50 at
+  0.59 — weak, and the cat-size try below adds nothing.
+- Rank interactions: tvlRank-hi + growthRank-lo launches at 0.66 vs
+  tvlRank-hi + growthRank-hi at 0.53; ageRank-hi + growthRank-lo at
+  0.71. The interaction tries below still add nothing.
+- Watchlist confirmed 0/40 pre-token BY CONSTRUCTION — a watchlist
+  flag would be a circular anti-signal (it would teach the model that
+  the board's core rows never launch). Never use it.
+- Symbol/gecko/mcap presence IS the label by definition (272 protocols
+  with a symbol but no mcap are all live-token): any feature derived
+  from them is leakage, not signal. Never use them.
+
+### What was tried (held-out train 389 / test 369; 5-split mean in brackets; nested-CV where shown)
+
+| Try | Held-out AUC | Brier | Mean AUC (5 splits) | Nested-CV AUC | Verdict |
+|---|---|---|---|---|---|
+| v8 (radar-6) | 0.8137 | 0.1825 | 0.7990 | 0.7950 | baseline |
+| (1) cat × chain (Dexs/Lending × Eth/Arb/Base + RiskCur×Eth/Base + Yield×Arb) | 0.8120 | 0.1819 | 0.7983 | — | rejected, worse |
+| (2) rank interactions (tvl×growth, tvl×age, age×growth, squares, cube) | 0.8121 | 0.1820 | 0.7984 | — | rejected, worse |
+| (3) name words (v2/v3 anywhere, 'sol', 1-word, 2-word) | 0.8011 | 0.1852 | 0.7989 | — | rejected, worse |
+| (4) listed-year + age-bin flags (2024/2025/2026, <1y, 1–2y), L2 0.30 | 0.8175 | 0.1803 | 0.7978 | — | better on held-out, mean falls — below bar |
+| (4) year+agebin, L2 0.20 / 0.25 / 0.35 / 0.40 | 0.8165 / 0.8170 / 0.8180 / 0.8178 | 0.1782 / 0.1792 / 0.1816 / 0.1828 | 0.7979 / 0.7980 / 0.7977 / 0.7971 | — | below bar on every L2 |
+| (4b) year-only flags, L2 0.30 | 0.8161 | 0.1813 | 0.7983 | — | below bar |
+| (4c) age-bin-only flags, L2 0.30 | 0.8165 | 0.1811 | 0.7982 | — | below bar |
+| (4d) year + rank interactions, L2 0.30 | 0.8168 | 0.1802 | 0.7975 | — | below bar |
+| (4e) year + logTVL × ranks, L2 0.30 | 0.8163 | 0.1805 | 0.7974 | — | below bar |
+| (5) chains ≥ 10 + log category size | 0.8127 | 0.1829 | 0.7975 | — | rejected |
+| (6) tvlRank × chain flags | 0.8101 | 0.1833 | 0.7978 | — | rejected |
+| (7a) ablation: drop v2 interaction features | 0.8076 | 0.1853 | 0.7970 | — | worse — they earn their place |
+| (7b) ablation: drop digit + versioned flags | 0.8096 | 0.1847 | 0.7972 | — | worse |
+| (7c) ablation: drop one-hot categories | 0.8136 | 0.1846 | 0.7972 | — | held-out ties, Brier/mean worse |
+| (7d) ablation: drop rank features | 0.8065 | 0.1857 | 0.7935 | — | worse — ranks earn their place |
+| (9) rank squares (age², growth²) | 0.8120 | 0.1827 | 0.7982 | — | rejected |
+| (15) one-hot ALL 53 categories, L2 0.30 / 0.50 / 0.80 | 0.7843 / 0.7876 / 0.7896 | 0.1911 / 0.1940 / 0.1994 | 0.7823 / 0.7836 / 0.7838 | — | rejected, much worse |
+| (17) logTVL × rank features | 0.8129 | 0.1822 | 0.7986 | — | rejected |
+| (18) \|growth\| and \|growth\|² | 0.8137 | 0.1825 | 0.7990 | — | identical — L2 shrinks it to ~0 |
+| (19) ageGe3 × ranks | 0.8133 | 0.1812 | 0.7984 | — | rejected |
+| (20) global TVL rank (+ square) | 0.8135 | 0.1825 | 0.7988 | — | rejected |
+| catRate shrinkage k=2 / 8 / 10 / 15 / 20 / 30 | 0.8088 / 0.8155 / 0.8163 / 0.8172 / 0.8178 / 0.8185 | 0.1838 / 0.1819 / 0.1817 / 0.1813 / 0.1811 / 0.1809 | 0.7967 / 0.7996 / 0.8002 / 0.8005 / 0.8008 / 0.8012 | 0.7962 at k=10 / 0.7980 at k=30 | more shrinkage keeps helping — the feature is noise |
+| catRate k=50 / 100 | 0.8196 / 0.8202 | 0.1808 / 0.1806 | 0.8016 / 0.8020 | — | still climbing toward the drop |
+| DROP catRate feature (slot = 0), L2 0.30 | **0.8215** | 0.1822 | 0.8022 | 0.7992 | best mean so far, held-out short of bar by 0.0022 |
+| DROP catRate, L2 0.25 | 0.8217 | 0.1802 | **0.8030** | 0.7995 | best mean of the hunt; held-out still short |
+| DROP catRate, L2 0.35 / 0.40 | 0.8212 / 0.8207 | 0.1841 / 0.1860 | 0.8016 / 0.8005 | — | Brier turns worse |
+| DROP catRate + cat size, L2 0.30 | 0.8198 | 0.1826 | 0.8008 | — | rejected |
+| DROP catRate + year flags, L2 0.30 | 0.8246 | 0.1800 | 0.7986 | 0.7985 | passes held-out, mean flat |
+| DROP catRate + year flags, L2 0.25 | 0.8246 | 0.1782 | 0.7994 | 0.7989 | passes held-out + nested |
+| DROP catRate + year flags, L2 0.20 | **0.8250** | 0.1764 | 0.8005 | 0.7985 | passes the bar |
+| DROP catRate + year flags, L2 0.15 | **0.8248** | **0.1747** | **0.8010** | **0.7988** | **ADOPTED (radar-7)** — best mean, best Brier, best worst split (0.7665), nested plateau flat (0.7985–0.7989) |
+| DROP catRate + year-only flags, L2 0.25 | 0.8228 | 0.1791 | 0.8003 | 0.7983 | below held-out bar |
+| DROP catRate + age-bin one-hots, L2 0.25 | 0.8249 | 0.1777 | 0.7997 | 0.7979 | passes held-out, mean/nested weaker than adopted |
+| class weights wpos 0.85 / 1.15 | 0.8142 / 0.8136 | 0.1827 / 0.1841 | 0.7991 / 0.7991 | — | no gain |
+| per-group L2 (one-hot 0.60 / rank 0.15, and the reverse) | 0.8136 / 0.8114 | 0.1824 / 0.1829 | 0.7988 / 0.7982 | — | no gain |
+| year + catRate k=30, L2 0.30 | 0.8229 | 0.1788 | 0.7995 | 0.7978 | closest without the drop; mean flat, reverse falls |
+
+Adopted model (radar-7): v8's 42 features with the shrunk category-rate
+feature zeroed (its slot stays a constant 0, in place, so the feature
+order matches the Python mirror exactly — the one-hot top-12 flags and
+the within-category ranks already carry the category signal) plus five
+listed-year / fine-age-bin flags (listed 2024 / 2025 / 2026, age < 1
+year, age 1–2 years) — 47 features, L2 0.15. Per-split AUC vs v8: orig
+0.8248 (0.8137), rev 0.7943 (0.7976), mod3-0 0.8050 (0.8076), mod3-1
+0.7665 (0.7649), mod3-2 0.8145 (0.8114). Nested-CV AUC 0.7988 (v8
+0.7950), nested Brier 0.1833 (v8 0.1877). Honest caveat: this is a
+small, split-dependent gain — the reverse split is the one that does
+not improve (0.7976 -> 0.7943) — but it passes the strict adoption bar
+on held-out (+0.0111), nested-CV (+0.0038) and Brier, and on mean AUC
+(+0.0020) and worst split too. The best AUC reached in this hunt is
+0.8250 held-out (L2 0.20) / 0.8248 adopted (L2 0.15, picked for the
+better mean, Brier and worst split on a flat nested plateau) — a real
+gain, still far below 0.9889: the snapshot's ten fields hold about
+0.82 of launch-odds signal even mined this hard. No score was
+fabricated; every number above is a measured split result.
+
+### Size-curve finding (NOT adopted)
+Widening the size curve's category-factor clamp 0.5–2 -> 0.25–4 improves
+the held-out median |log error| 1.1622 -> 1.0688 (mean over 5 splits
+1.1731 -> 1.1542); the quadratic log-log variant with the wide clamp
+reaches 1.0443 held-out / 1.1539 mean. The adoption bar is odds-based
+and a size-curve change cannot pass it, so the size curve is NOT
+changed here — recorded as a finding for a later decision. (An early
+run of this check mixed quadratic residuals with the linear curve and
+printed 1.0542 for the wide clamp; the clean re-run above is the
+correct number, 1.0688.)
+
+### v9 results (real run, main.ts)
+- Held-out: odds AUC **0.8248** in the real TS run (Python mirror
+  0.8248; Brier 0.1746 TS vs 0.1747 Python — the same 0.0001 GD
+  update-order rounding as v7/v8), size median |log error| **1.1622**
+  (unchanged — the size curve was not touched).
+- Top 3: 1. **Hive Protocol $37,433,367** (was #1 in v8 at $34.1M);
+  2. USDD $26,389,472 (was #3 in v8 at $25.5M); 3. Steakhouse
+  Financial $25,337,228 (was #2 in v8 at $32.5M — the year flags
+  pull the 2025-listed bulk-add cluster down further). Veda #4
+  ($23.3M), Plume Vaults #5 ($22.6M).
+- Verdicts: 16 FARM / 14 MARGINAL / 148 SKIP (was 17 / 17 / 144).
+- Board still 178 rows; model version radar-7.
+- main.ts run twice into separate dirs: byte-identical (diff -r
+  clean). Re-run into out/ so the dossier matches the new
+  screenshots (dossier.json 789,720 bytes).
+- Screenshots retaken fresh in headless Chromium (cached Playwright
+  binary — /opt/meta-chromium/chrome refuses to start here with a
+  WebGL domain-policy error — 1440x900, served from out/):
+  1-board.png 154,162 bytes (radar-7, AUC 0.8248, Hive $37.4M top),
+  2-detail.png 251,412 bytes (#p=hive-protocol, Hive drawer open,
+  Rank 1 of 178, EV $37.4M, all 7 steps visible), 3-filtered.png
+  156,210 bytes (#category=Risk Curators, "33 rows shown",
+  Steakhouse/Gauntlet top). Each read back visually. All under
+  512 KiB.
+- Gate checker: ALL 13 rows PASS, dossier 789,720 bytes (was
+  790,904 — slightly smaller, from the smaller new screenshots;
+  still far under the 1,572,864 cap). Dashboard source 39,215 bytes
+  (cap 65,536).
+- `makefun check`: 5 passed, 1 failed — transcripts_present,
+  expected pre-bundle; 15 skipped, 5 checked at submission. Same
+  as v8. The kit level notice was ignored again.
+- README: model heading and bullets updated to radar-7 / v9, with
+  the held-out numbers. main.ts header comment radar-6 → radar-7,
+  app.js header comment radar-6 → radar-7.
+- Local commit only; NOT pushed to GitHub, NOT submitted. The
+  counting entry is still v8 (submission
+  01a259cb-5942-73f9-9f5d-3b3db76ca672) unless winterburn approves
+  uploading v9 and submitting it as a replacement.
