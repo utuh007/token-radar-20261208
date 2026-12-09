@@ -1,4 +1,4 @@
-/* Token Radar radar-2 theme: one dark-ink palette, one accent, hairlines and type steps. */
+/* Token Radar radar-4 theme: one dark-ink palette, one accent, hairlines and type steps. */
 :root {
   --canvas: #0e1512;
   --surface: #16211c;
@@ -51,14 +51,14 @@ button { cursor: pointer; }
 .evidence { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--step-3); padding: var(--step-4) 0; border-top: 1px solid var(--border); }
 .evidence .fact { display: grid; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--step-3); background: var(--surface); }
 .evidence .fact b { font-size: 19px; }
-.evidence .fact span { font-size: 12px; }
+.evidence .fact span { font-size: 12px; line-height: 1.35; text-wrap: balance; }
 .controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--step-3); padding: var(--step-4) 0; border-top: 1px solid var(--border); }
 .field { display: grid; gap: var(--step-1); }
 .field label { color: var(--muted); font-size: 12px; }
 .field input, .field select { min-height: 36px; padding: 0 var(--step-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); min-width: 180px; }
 .field input { min-width: 280px; }
-.tabs { display: flex; gap: var(--step-1); padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
-.tabs button { min-height: 30px; padding: 0 var(--step-3); border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.tabs { display: flex; gap: var(--step-1); padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); flex: none; }
+.tabs button { min-height: 30px; padding: 0 var(--step-3); border: 0; border-radius: 6px; background: transparent; color: var(--muted); white-space: nowrap; }
 .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .count { margin-left: auto; color: var(--muted); font-size: 13px; align-self: center; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); overflow: hidden; }
@@ -66,7 +66,10 @@ button { cursor: pointer; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: var(--step-3); border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 th { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
-th button { display: inline-flex; align-items: center; gap: var(--step-1); border: 0; background: none; padding: 0; color: inherit; font: inherit; }
+th button { display: inline-flex; align-items: center; gap: var(--step-1); border: 0; background: none; padding: 4px 2px; min-height: 24px; color: inherit; font: inherit; }
+/* A table caption used to centre itself above the header, reading as a
+   stray centred line. It now aligns with the columns it describes. */
+table caption { text-align: left; caption-side: top; padding: var(--step-3) var(--step-3) 0; }
 th button:hover { color: var(--ink); }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--surface-2); }
@@ -92,28 +95,44 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
 .empty p { color: var(--muted); }
 .button { min-height: 36px; padding: 0 var(--step-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); z-index: 10; background: var(--surface); border-left: 1px solid var(--border); padding: var(--step-5); overflow-y: auto; margin: 0 0 0 auto; max-height: 100%; }
+.detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); z-index: 10; background: var(--surface); border-left: 1px solid var(--border); padding: var(--step-4) var(--step-5); overflow-y: auto; margin: 0 0 0 auto; max-height: 100%; }
 .detail::backdrop { background: rgba(0, 0, 0, 0.5); }
 .detail-head { display: flex; align-items: start; justify-content: space-between; gap: var(--step-4); }
 .close { flex: none; min-height: 32px; padding: 0 var(--step-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .detail h2 { margin-top: var(--step-1); }
-.detail-section { margin-top: var(--step-5); padding-top: var(--step-4); border-top: 1px solid var(--border); }
-.detail-section h3 { margin-bottom: var(--step-2); }
-.equation { display: grid; gap: var(--step-2); font-family: var(--font-num); font-size: 13px; }
+.detail-section { margin-top: var(--step-4); padding-top: var(--step-3); border-top: 1px solid var(--border); }
+.detail-section h3 { margin-bottom: var(--step-1); }
+.equation { display: grid; gap: var(--step-1); font-family: var(--font-num); font-size: 13px; }
 .equation div { display: flex; justify-content: space-between; gap: var(--step-3); }
 .equation span { color: var(--muted); }
-.steps { margin: 0; padding-left: var(--step-5); display: grid; gap: var(--step-3); }
+.steps { margin: 0; padding-left: var(--step-5); display: grid; gap: var(--step-2); font-size: 14px; line-height: 1.45; }
 .steps li { padding-left: var(--step-1); }
-.steps b { display: block; font-weight: 500; }
+.steps b { display: inline; font-weight: 500; }
 .cost { color: var(--muted); font-size: 12px; font-family: var(--font-num); }
 .ledger { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--step-2); margin-top: var(--step-3); }
 .ledger div { border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--step-2) var(--step-3); font-size: 13px; }
 .ledger b { font-family: var(--font-num); }
 @media (max-width: 900px) {
   .shell { padding: var(--step-4); }
+  /* At 390px the brand wrapped to two lines and the top meta stacked
+     awkwardly on the right. The brand stays on one line now and the meta
+     moves under it, left-aligned. */
+  .top { flex-wrap: wrap; }
+  .brand-name { white-space: nowrap; }
+  .top-meta { justify-content: flex-start; }
   .lede { grid-template-columns: 1fr; gap: var(--step-4); }
   .facts { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: var(--step-4); }
   .evidence { grid-template-columns: repeat(2, 1fr); }
   .ledger { grid-template-columns: 1fr; }
-  .field input { min-width: 0; width: 100%; }
+  /* At 768px the search field was truncated ("Search name, category or
+     cha") and the Farm column sat off-screen. Fields now shrink and the
+     table's cells tighten so more of the board fits; the controls wrap
+     to two rows so the search field keeps a usable width and the tab
+     buttons never split across two lines. */
+  .controls { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .count { grid-column: 1 / -1; justify-self: end; }
+  .field { flex: 1 1 180px; }
+  .field input, .field select { min-width: 0; width: 100%; }
+  th, td { padding: var(--step-2); }
+  .bar { width: 70px; }
 }
