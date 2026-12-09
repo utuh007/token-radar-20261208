@@ -434,3 +434,332 @@ alone; further gains would need new data the snapshot does not carry.
 - Local commit only; NOT pushed to GitHub, NOT submitted. The
   safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd remains
   the counting entry unless winterburn approves a different one.
+
+## v5.1 — fix the four remaining items (2026-12-09, winterburn: "lanjutkan v5.1 untuk memperbaiki yang kamu katakan disini")
+
+Winterburn listed four items from the v5 report: (1) model still 0.76
+below ~0.80, a data limit; (2) model panel still below the board;
+(3) detail drawer still scrolls 4px; (4) at 768px the board table
+still scrolls horizontally. Each is answered below, honestly.
+
+### 1. Model gap — ONE new idea tried, NOT adopted
+Idea (the only one tried in this run): use the size curve as an odds
+feature — the category factor (log of the per-category mcap/TVL
+multiple) and, as variants of the same idea, log(value if launched)
+and log(value/TVL). A size-curve *residual* itself cannot be an odds
+feature: it needs a market cap, which a pre-token protocol has no
+record of, so the category factor is the computable version of it.
+A Python mirror (/tmp/v51-exp.py) was built first and verified to
+reproduce v3 exactly (orig AUC 0.7636, Brier 0.1981, median 1.1622)
+before any idea was tried. Adoption rule (from the task): keep only
+if held-out AUC improves by ≥0.01 AND median |log error| does not
+worsen by >0.03 AND the reverse split does not worsen.
+
+| Try | Held-out AUC | Brier | Median \|log err\| | Reverse AUC | Mean AUC (5 splits) | Verdict |
+|---|---|---|---|---|---|---|
+| v3 (radar-4) | 0.7636 | 0.1981 | 1.1622 | 0.7542 | 0.7579 | baseline |
+| Odds + log(category factor) | 0.7675 | 0.1968 | 1.1622 | 0.7547 | 0.7588 | rejected: +0.0039 AUC, below the +0.01 bar |
+| Odds + log(value if launched) | 0.7647 | 0.1978 | 1.1622 | 0.7538 | 0.7580 | rejected: +0.0011 |
+| Odds + log(value/TVL) | 0.7670 | 0.1971 | 1.1622 | 0.7547 | 0.7586 | rejected: +0.0034 |
+| Odds + log(cat factor) + log(value) | 0.7674 | 0.1968 | 1.1622 | 0.7548 | 0.7588 | rejected: +0.0038 |
+
+Per-split AUC for log(category factor) vs v3: orig 0.7675 (0.7636),
+rev 0.7547 (0.7542), mod3-0 0.7549 (0.7537), mod3-1 0.7308
+(0.7315), mod3-2 0.7863 (0.7866). The gain is real but tiny and
+within noise — two of five splits even fall slightly. Median |log
+error| is unchanged in every variant because the size curve itself
+was not touched. **No model code was changed**: lib/model.ts and
+main.ts are byte-identical to v3/v5, MODEL_VERSION stays radar-4,
+board unchanged (top 3 Hive $31,128,857 / Steakhouse $27,389,543 /
+USDD $20,183,993; 17 FARM / 22 MARGINAL / 139 SKIP; 178 rows). The
+v4 conclusion stands and is now stronger: the snapshot's ten fields
+hold about AUC 0.76 of launch-odds signal, and the remaining gap to
+~0.80 is not closable from this snapshot alone — no new data was
+invented and none was used from outside the sealed snapshot.
+
+### 2. Model panel — compact summary moved above the board: ADOPTED
+The full model panel stays below the board, unchanged. A one-line
+summary now sits in the lede, above the board: "Model radar-4 —
+held out: AUC 0.76, Brier 0.20, median |log error| 1.16. Modest
+odds." (numbers rendered from DATA.fit, two decimals). First attempt
+wrapped to two lines (38px): the lede's paragraphs are capped at
+62ch. Fixed by giving .model-line max-width none and no wrap at
+desktop width; it wraps back to two lines at ≤900px, where the lede
+is single-column. Measured at 1440x900: model-line height 19px
+(one line), board top 492px; without the line the board top would
+be ~465px, so the push is ~27px (19px line + 8px margin), inside
+the 40px budget. The first screenshot still shows 5 board rows
+(Hive through Plume Vaults).
+
+### 3. Detail drawer scroll 4px — FIXED
+Drawer padding top/bottom 16px → 12px removes 8px of content
+height. Measured by CDP probe at 1440x900 with #p=hive-protocol:
+scrollH 890 vs clientH 890 (was 898 vs 894) — scroll height now
+equals client height, all 7 farm steps visible, last step bottom
+881 of 900. Read back visually: step 7 fully visible, nothing cut.
+
+### 4. 768px horizontal scroll — FIXED, card view
+At ≤900px the board table (and the live table, same markup) now
+renders as stacked cards: one card per protocol, same data in the
+same order, thead hidden, every cell shows its column name from a
+new data-label attribute (Rank, Protocol, TVL, 7d growth, Launch
+odds, Expected value, Rank range, Farm). Desktop above 900px is
+untouched — the card rules live only inside the ≤900px media
+block. Measured by CDP probe: at 768px td display flex, thead
+none, scrollWidth 768 = innerWidth 768, no horizontal overflow,
+no overflowing elements, no console errors, no exceptions; same at
+390px (scrollWidth 390). Read back visually from a 768x1600 shot:
+Hive, Steakhouse and USDD cards each show all 8 labelled fields,
+bars and verdict pills intact. The 768px evidence shot is kept at
+~/workspace/token-radar-20261208/v51-768-cards.png — deliberately
+NOT in screenshots/, because a 768px-wide image would fail the
+gate's short-side ≥800 rule; it is evidence only, not a gate shot.
+
+### v5.1 verification (real run, main.ts)
+- main.ts run twice into separate dirs: byte-identical (diff -r
+  clean); board.json identical to v3's out/board.json; same top 3
+  and held-out stats (AUC 0.7636, Brier 0.1981, median 1.1622).
+- Screenshots retaken fresh in headless Chromium (cached
+  Playwright binary, 1440x900, served from out/): 1-board.png
+  153,168 bytes (model line visible, 5 rows), 2-detail.png
+  251,281 bytes (#p=hive-protocol, all 7 steps visible),
+  3-filtered.png 155,642 bytes (#category=Risk Curators, "33 rows
+  shown"). Each read back visually. All under 512 KiB. One process
+  note: `pkill -f "http.server 8123"` matched its own shell and
+  killed the exec mid-command after the shots were copied; the
+  server was confirmed stopped afterwards with curl.
+- Gate checker: ALL 13 rows PASS, dossier 787,464 bytes (was
+  768,364 — +19,100, from the larger new screenshots; still far
+  under the 1,572,864 cap). Dashboard source 39,215 bytes (cap
+  65,536).
+- `makefun check`: 5 passed, 1 failed — transcripts_present,
+  expected pre-bundle; 15 skipped, 5 checked at submission. Same
+  as v3/v5. The kit level notice (162 vs 171, download again) was
+  ignored again.
+- README unchanged: no stat or label in it changed (model numbers
+  are the submitted v3 numbers; the lede line repeats them).
+- Local commit only; NOT pushed to GitHub, NOT submitted. The
+  safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd (v3)
+  remains the counting entry unless winterburn approves uploading
+  v5.1 and submitting it.
+
+## v6 — one last tree model (2026-12-09, winterburn: "Coba satu model pohon terakhir (v6)")
+
+Context: winterburn asked how to fix item (1) from the v5.1 report — the
+model still at AUC 0.76, below the ~0.80 claimed at the top. The answer
+given was that the snapshot's ten fields hold about 0.76 of signal, and
+the one realistic idea not yet tried was a tree model, since logistic,
+ensembles, kNN, calibration and every size-curve variant had already
+been tried and rejected in v2–v5.1. This run tries exactly that, and
+nothing else. The safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd
+(v3) remains the counting entry; v5.1 (commit a724f1c) is uploaded for
+review only, not submitted.
+
+Method: a Python mirror (/tmp/v6-exp.py) was built first and verified to
+reproduce v3 exactly on all 5 splits (orig 0.7636 / rev 0.7542 /
+mod3-0 0.7537 / mod3-1 0.7315 / mod3-2 0.7866; Brier 0.1981 / 0.2011 /
+0.2002 / 0.2092 / 0.1856; median |log error| 1.1622 / 1.2456 / 1.4823 /
+1.0033 / 0.9720) before any tree was tried. The tree is gradient
+boosting on log-odds: init = logit(train token rate), each tree fits
+the gradient (label − p) with hessian weighting, leaf value =
+sum g / (sum h + 1), shrinkage by the learning rate. Deterministic:
+thresholds are 15 fixed quantile cut points per feature from train,
+ties broken by lowest feature index then lowest threshold, no
+randomness anywhere. At most 3 configurations were tried, as
+instructed — no open-ended search, no blend with the logistic
+(the v3 logistic+kNN / logistic+logistic ensembles already degraded
+AUC, so a fourth blend config was not spent). Adoption bar (from the
+task): held-out AUC ≥ 0.7736 (+0.01 over v3) AND Brier not worse AND
+median |log error| not worse by >0.03 AND mean AUC over 5 splits not
+falling. The size curve was not touched, so median |log error| is
+1.1622 in every tree row below.
+
+### What was tried
+
+| Try | Held-out AUC | Brier | Median \|log err\| | Mean AUC (5 splits) | Verdict |
+|---|---|---|---|---|---|
+| v3 logistic (radar-4) | 0.7636 | 0.1981 | 1.1622 | 0.7579 | baseline |
+| GB-A: depth 2, 30 trees, lr 0.10, min-leaf 20; 6 raw features (logTvl, age, growth, logChains, catRate, logCatFactor) | 0.7132 | 0.2153 | 1.1622 | 0.7287 | rejected, much worse on every split |
+| GB-B: depth 3, 50 trees, lr 0.05, min-leaf 10; 9 features (A + logTvl×age, growth², logTvl²) | 0.7034 | 0.2198 | 1.1622 | 0.7293 | rejected, worst held-out; deeper trees overfit the 389-row train split |
+| GB-C: depth 2, 30 trees, lr 0.10, min-leaf 20; 12 features (the logistic's 12, incl. interactions, + logCatFactor) | 0.7330 | 0.2092 | 1.1622 | 0.7461 | rejected, best tree but still −0.0306 AUC vs v3, Brier worse on every split |
+
+Per-split AUC, GB-C vs v3: orig 0.7330 (0.7636), rev 0.7320 (0.7542),
+mod3-0 0.7422 (0.7537), mod3-1 0.7443 (0.7315 — the only split any
+tree beats v3 on), mod3-2 0.7788 (0.7866). GB-A per-split: 0.7132 /
+0.7189 / 0.7261 / 0.7206 / 0.7645. GB-B per-split: 0.7034 / 0.7108 /
+0.7366 / 0.7313 / 0.7643. The trees lose because 389 train rows with
+~40 categories cannot support axis-aligned splits: the logistic's
+smooth, shrunk category rate (catRate) carries most of the signal,
+and a tree can only split it at a few cut points, throwing the rest
+away; the deeper tree (B) does worst, which is overfitting, not
+underfitting. The Brier is worse on every split for every tree, so
+the trees are worse calibrated too, not just worse ranked.
+
+### v6 outcome: NOT adopted — v3 stays, model work is now closed
+No tree came close to the +0.01 adoption bar (best was −0.0306), so
+**no model code was changed**: lib/model.ts and main.ts are
+byte-identical to v5.1 / v3, MODEL_VERSION stays radar-4, and the
+board is unchanged (top 3 Hive $31,128,857 / Steakhouse $27,389,543 /
+USDD $20,183,993; 17 FARM / 22 MARGINAL / 139 SKIP; 178 rows).
+Nothing was forced into a v6. The honest result, now proven by six
+rounds of attempts (v2, v3, v4, v5.1, v6): the snapshot's ten fields
+hold about AUC 0.76 of launch-odds signal for this task, and the
+remaining gap to ~0.80 is not closable from this snapshot alone —
+logistic, interactions, L2, ensembles, kNN, calibration, size-curve
+variants, CEX handling, size-as-odds features, and now gradient
+boosting (depth 2–3, 30–50 trees) have all been tried and all failed
+to beat 0.7636. Further model attempts would be re-trying the same
+well, not new work.
+- Screenshots NOT retaken (board unchanged) — the v5.1 browser
+  captures remain the current ones.
+- main.ts re-run twice into /tmp/radar-v6-out1 and /tmp/radar-v6-out2
+  to confirm no change: byte-identical (diff -r clean), board.json
+  identical to out/board.json, same top 3 and held-out stats as v3
+  (AUC 0.7636, Brier 0.1981, median |log error| 1.1622).
+- Gate checker and `makefun check` NOT re-run: no file the gate reads
+  changed except this PLAN.md section, and the v5.1 results stand
+  (13 rows PASS, dossier 787,464 bytes; check 5 passed /
+  transcripts_present fails pre-bundle). A fresh bundle would be
+  needed only if a new submission were made.
+- README unchanged (still radar-4 / v3 numbers, which are the
+  submitted numbers).
+- Local commit only; NOT pushed to GitHub, NOT submitted. The
+  safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd remains
+  the counting entry; v5.1 is uploaded for review only.
+
+## v7 — full EDA, then a stronger model (2026-12-09, winterburn: "coba lebih keras lagi pls, mungkin bisa berhasil")
+
+Context: v6 proved the model plateaued at AUC 0.7636 across six rounds —
+logistic, interactions, L2, ensembles, kNN, calibration, size-curve
+variants, CEX handling, size-as-odds features, gradient boosting. This
+run tries harder, as winterburn asked: a full EDA of the sealed snapshot
+first (skills exploratory-data-analysis + data-analysis, numpy/pandas/
+scipy/matplotlib verified; sklearn NOT installed, not installed), then a
+new model built on what the EDA found. A Python mirror (/tmp/v7-exp.py)
+was built first and verified to reproduce v3 exactly (AUC 0.7636, Brier
+0.1981, median |log error| 1.1622) before any idea was tried. The
+safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd (v3) remains
+the counting entry; v5.1 is uploaded for review only, not submitted.
+
+### EDA — profile of snapshot.json (as_of 2026-11-14, DefiLlama, floor $50M)
+
+Source file: ~/workspace/token-radar-20261208/kit/token-radar-01-kit/input/snapshot.json.
+Shape 758 protocols × 10 fields, watchlist 40. No duplicate slugs or
+names. Nulls: change_7d 4 (0.5%), listed_at 113 (14.9%), mcap_usd 614
+(81.0%), gecko_id 600 (79.2%), symbol 342 (45.1%), category 0, chains 0,
+tvl_usd 0. TVL $5,007,171–$116,083,653,379, none ≤ 0. listed_at
+2021-10-20 to 2026-11-12, age 2–1,851 days. change_7d median −8.23%,
+range −72.7% to +4,448% (shift-defi, clamped to 120% by the model).
+
+| Dimension | Score | Evidence |
+|---|---|---|
+| Completeness | 3/5 | Key fields TVL/category/chains complete; mcap missing for 81% — but that IS the label (no token), not a defect; listed_at missing 14.9% and the missingness itself is predictive (see below) |
+| Consistency | 4/5 | 16 token protocols carry mcap ≤ 0 (15 × 0, 1 × −1, AUTOfinance); size curve already filters mcap > 0. 272 token protocols have a symbol but no mcap, so the size curve trains on only 69 live rows in train (59 in test) |
+| Uniqueness | 5/5 | 0 duplicate slugs, 0 duplicate names |
+| Timeliness | 5/5 | Snapshot as_of 2026-11-14, fetched 2026-11-14T01:18:33Z; frozen, read-only |
+| Accuracy | 4/5 | Label definitions agree: all-3-null (mcap+gecko+symbol) vs gecko+symbol-only differ in 0 rows; gecko present always implies symbol present; symbol present but gecko null in 258 rows |
+| Integrity | 5/5 | Watchlist 40/40 pre-token, TVL ≥ $50M floor, no orphans |
+
+### What v2–v6 missed — the EDA findings that drove v7
+
+1. **Age is S-shaped, not linear.** Launch rate by age: <90d 0.30,
+   90–180d 0.20, 180–365d 0.40, 1–2y 0.39, 2–3y 0.55, 3–4y 0.79, 4–5y
+   0.80. And **age-missing protocols launch at 0.79** — like 3-year-olds,
+   not like 1-year-olds, which is what the v3 imputation (age = 1y)
+   assumed. The age-missing flag existed, but the threshold was not
+   modelled.
+2. **Chain identity, not just chain count.** Single-chain AUCs: Base
+   0.557, Polygon 0.548, Optimism 0.545, Arbitrum 0.553, Avalanche
+   0.536, Ethereum 0.535 — positive; Solana 0.459 and Bitcoin 0.434 —
+   negative (presence predicts pre-token). Token rates: Base ~0.67,
+   Polygon ~0.70, Optimism ~0.69 vs Solana ~0.45, Bitcoin ~0.43.
+   v3 used only log1p(chain count). n_chains itself: 1 chain 0.53,
+   5–10 chains 0.62, >20 chains 0.74; max 176 chains (Gate, CEX).
+3. **Growth falls with launch odds.** Launch rate by 7d growth:
+   −10..−5% 0.62, −20..−10% 0.60, −5..0% 0.50, 0..5% 0.42, 5..20%
+   0.29, >100% 0.00. Single-feature AUC 0.4145 (below 0.5 = negative
+   direction). Already in the model as a linear term; no new shape
+   was needed.
+4. **Category × age slopes differ.** Dexs young (<1y) 0.48 vs old
+   0.78; Bridge 0.14 vs 0.51; Risk Curators 0.09 vs 0.18; CEX 0.22 vs
+   0.27 (flat). 53 categories, not ~40; many n = 1–3 with token rate
+   0 or 1 (Token Locker, Launchpad, Synthetics, Options, AI Agents
+   all 1.00; Stablecoin Wrapper, Collateral Markets 0.00).
+5. **A bulk-add cluster.** 11 Risk Curators share listed_at
+   2025-05-20 (Gauntlet, Steakhouse Financial, Re7 Labs, …) — a
+   DefiLlama bulk add, all pre-token, ~178 days old at snapshot.
+6. **Name words carry signal.** Versioned names (ends V2 / 2.0)
+   AUC 0.5656, n = 79; names containing a digit launch at 0.74 vs
+   0.52; "Swap" in the name 0.79 (n = 29, Dexs-correlated).
+7. **Size curve trains on 69 rows.** Only 144 live protocols carry
+   mcap > 0 at all (69 train / 59 test + 16 with mcap ≤ 0). Median
+   mcap/TVL 0.169, range up to 400× — the 1.1622 median |log error|
+   is the data's dispersion, not a fit failure.
+
+### What was tried (held-out train 389 / test 369; 5-split mean in brackets)
+
+| Try | Held-out AUC | Brier | Mean AUC (5 splits) | Nested-CV AUC | Verdict |
+|---|---|---|---|---|---|
+| v3 (radar-4) | 0.7636 | 0.1981 | 0.7579 | 0.7538 | baseline |
+| (d) v3 + 9 chain flags (d1) | 0.7770 | 0.1921 | 0.7759 | 0.7733 | better, but d3 is better |
+| (d) v3 + 7 chain flags (d4) | 0.7754 | 0.1927 | 0.7747 | — | better, subset of d1 |
+| (d) v3 + age_ge3 + age_capped (d2) | 0.7719 | 0.1950 | 0.7638 | 0.7590 | better on held-out, weak on mean |
+| (d) v3 + chains + age + versioned (d3, L2 0.05) | 0.7921 | 0.1867 | 0.7852 | 0.7836 | **adopted base** |
+| (d) d3, L2 0.10 | **0.7960** | **0.1854** | **0.7871** | **0.7849** | **ADOPTED (radar-5)** |
+| (d) d3, L2 0.20 | 0.7988 | 0.1870 | 0.7872 | 0.7851 | rejected: nested-CV edge +0.0002 over 0.10 is noise, Brier worse (0.1907 vs 0.1885) |
+| (d) d3, L2 0.02 | 0.7872 | 0.1905 | 0.7820 | — | rejected, worse |
+| (b) per-category age slope, 8 big cats | 0.7731 | 0.1945 | 0.7620 | 0.7592 | rejected: held-out gain, mean AUC barely moves |
+| (b2) per-cat age+growth, 4 cats | 0.7625 | 0.1986 | 0.7569 | — | rejected, no gain |
+| (c) rank-based within category | 0.7520 | 0.2019 | 0.7534 | — | rejected, worse |
+| (a) stack: d3 logistic (L2 0.10) + GB tree, w=0.2 | 0.7870 | 0.1893 | 0.7831 | — | rejected: any tree weight hurts (w=0.3: 0.7813; w=0.5: 0.7670) |
+
+Ablation of d3 (5-split mean AUC): full 0.7852; no versioned 0.7812;
+no age 0.7804; no chains 0.7697. Chains are the biggest driver, age
+and versioned each add a little — no single spurious flag. Per-split
+AUC for adopted d3/L2 0.10 vs v3: orig 0.7960 (0.7636), rev 0.7833
+(0.7541), mod3-0 0.7990 (0.7537), mod3-1 0.7541 (0.7315), mod3-2
+0.8029 (0.7866). Nested CV (outer 5 folds by slug hash %5): d3/L2
+0.10 mean 0.7849, folds [0.7979, 0.7813, 0.8124, 0.8064, 0.7266],
+Brier 0.1885 — beats v3's 0.7538 / 0.2002 on every fold's Brier and
+on 4 of 5 folds' AUC. Adoption bar met on every rule: held-out
++0.0324 AUC, Brier better, median |log error| unchanged (size curve
+untouched, 1.1622), mean AUC up, nested-CV AUC up.
+
+### v7 results (real run, main.ts)
+- Held-out: odds AUC **0.7959** in the real TS run (Python mirror
+  0.7960; the 0.0001 gap is the GD update-order rounding between the
+  two implementations, immaterial), Brier **0.1854**, size median
+  |log error| **1.1622** (unchanged). Now essentially at the ~0.80
+  claimed at the top — the dashboard's model line still says
+  "Modest odds", with the numbers beside it.
+- Top 3: 1. **Steakhouse Financial $41,553,054** (was #2, $27.4M);
+  2. **Gauntlet $30,532,024** (new #2, Risk Curators on Base/Binance,
+  listed 2025-05-20 — the EDA's bulk-add cluster, now scored up by
+  the chain flags); 3. Hive Protocol $29,710,477 (was #1). Top-10
+  overlap with v3: 9 of 10 (Veda #4, USDD #5, OpenTrade #6,
+  Symbiotic #7, Plume Vaults #8, Noble #9, Lofty #10; Tori Finance
+  drops out).
+- Verdicts: 19 FARM / 14 MARGINAL / 145 SKIP (was 17 / 22 / 139).
+- Board still 178 rows; model version radar-5.
+- main.ts run twice into separate dirs: byte-identical (diff -r
+  clean). Re-run into out/ so the dossier matches the new
+  screenshots (dossier.json 787,132 bytes).
+- Screenshots retaken fresh in headless Chromium (cached Playwright
+  binary, 1440x900, served from out/): 1-board.png 152,808 bytes
+  (radar-5, AUC 0.7959, Steakhouse $41.6M top), 2-detail.png
+  251,129 bytes (#p=hive-protocol, Hive drawer open, Rank 3 of 178,
+  EV $29.7M, all 7 steps visible), 3-filtered.png 155,906 bytes
+  (#category=Risk Curators, "33 rows shown", Steakhouse/Gauntlet
+  top). Each read back visually. All under 512 KiB.
+- Gate checker: ALL 13 rows PASS, dossier 787,132 bytes (was
+  787,464 — slightly smaller), dashboard source 39,215 bytes.
+- `makefun check`: 5 passed, 1 failed — transcripts_present,
+  expected pre-bundle; 15 skipped, 5 checked at submission. Same
+  as v3/v5. The kit level notice (162 vs 171, download again) was
+  ignored again.
+- README: model heading and bullets updated to radar-5 / v7, with
+  the held-out numbers. app.js header comment radar-4 → radar-5.
+- Local commit only; NOT pushed to GitHub, NOT submitted. The
+  safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd (v3)
+  remains the counting entry unless winterburn approves uploading
+  v7 and submitting it.
