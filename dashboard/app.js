@@ -1,4 +1,4 @@
-// Token Radar radar-2 dashboard. It reads window.RADAR (written beside dashboard/
+// Token Radar radar-4 dashboard. It reads window.RADAR (written beside dashboard/
 // by main.ts) and renders the ranked board, a filterable table, a per-protocol
 // detail drawer with the model's own inputs and the protocol's farm plan.
 // No network: every byte it shows is in data.js.
@@ -26,7 +26,8 @@
   }
   function fmtPct(n) {
     if (n === null || n === undefined || !isFinite(n)) return 'n/a';
-    return (n > 0 ? '+' : '') + (n * 100).toFixed(0) + '%';
+    // A probability, not a change: no '+' sign. Growth keeps its '+' in fmtGrowth.
+    return (n * 100).toFixed(0) + '%';
   }
   function fmtGrowth(n) {
     if (n === null || n === undefined || !isFinite(n)) return 'n/a';
@@ -37,7 +38,14 @@
     if (days >= 365) return (days / 365).toFixed(1) + 'y';
     return Math.max(0, Math.round(days)) + 'd';
   }
-  // Expected value, recomputed in the page from the row's own figures.
+  // Rank range, best–worst: rank_low is the rank at the low value and
+  // rank_high the rank at the high value, so in 61 of 178 rows low > high
+  // and "rank 4–1" reads backwards. The board data is unchanged; only
+  // the display orders the two ends.
+  function rangeText(r) {
+    var lo = Math.min(r.rank_low, r.rank_high), hi = Math.max(r.rank_low, r.rank_high);
+    return lo + '–' + hi;
+  }
   function expectedOf(row) {
     return Math.max(1, Math.round(row.value_if_launched_usd * row.launch_odds));
   }
@@ -144,6 +152,18 @@
       return hay.indexOf(q) >= 0;
     });
   }
+  // The live tab used to ignore the search and category controls entirely
+  // while they still showed a selection (e.g. "Risk Curators" with all 24
+  // live rows shown). The same filter now applies to both tabs.
+  function liveRows() {
+    var q = state.q.trim().toLowerCase();
+    return DATA.live.filter(function (r) {
+      if (state.category !== 'all' && r.category !== state.category) return false;
+      if (!q) return true;
+      var hay = [r.name, r.slug, r.category, (r.chains || []).join(' ')].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+  }
   function sortedRows(list) {
     var key = state.sort;
     return list.slice().sort(function (a, b) {
@@ -182,7 +202,7 @@
         el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
         el('div', { class: 'fact' }, el('span', { text: 'Pre-token rows scored' }), el('b', { text: String(DATA.board_size) })),
         el('div', { class: 'fact' }, el('span', { text: 'Protocols accounted for' }), el('b', { text: String(DATA.pre_token_total + DATA.live_total) + ' of 758' })),
-        el('div', { class: 'fact' }, el('span', { text: 'Farm verdicts: FARM' }), el('b', { text: String(farm) + ' of ' + DATA.board_size }))
+        el('div', { class: 'fact' }, el('span', { text: 'FARM verdicts' }), el('b', { text: String(farm) + ' of ' + DATA.board_size }))
       )
     );
   }
@@ -191,9 +211,13 @@
     var f = DATA.fit;
     return el('section', { class: 'evidence', 'aria-label': 'Held-out test evidence' },
       el('div', { class: 'fact' }, el('b', { text: String(f.odds_auc) }), el('span', { text: 'Launch-odds AUC, held out (' + f.test_n + ' protocols)' })),
-      el('div', { class: 'fact' }, el('b', { text: String(f.odds_brier) }), el('span', { text: 'Launch-odds Brier score, held out (lower is better)' })),
+      el('div', { class: 'fact' }, el('b', { text: String(f.odds_brier) }), el('span', { text: 'Brier score, held out (lower is better)' })),
       el('div', { class: 'fact' }, el('b', { text: String(f.size_median_log_error) }), el('span', { text: 'Size-curve median |log error|, held out' })),
-      el('div', { class: 'fact' }, el('b', { text: 'log(mcap) = ' + f.size_curve_a + ' + ' + f.size_curve_b + ' log(TVL)' }), el('span', { text: 'Size curve fitted on ' + f.train_n + ' train protocols' }))
+      // The fourth card used to print the whole size-curve formula in the
+      // big-number slot, wrapping awkwardly across two lines. The slope is
+      // the number that matters here; the full formula stays in the model
+      // panel below the board.
+      el('div', { class: 'fact' }, el('b', { text: Number(f.size_curve_b).toFixed(2) }), el('span', { text: 'Size-curve slope: log(mcap) per log(TVL), fitted on ' + f.train_n + ' train protocols' }))
     );
   }
 
@@ -212,7 +236,7 @@
       el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
       el('div', { class: 'field' }, el('label', { for: 'category', text: 'Category' }), select),
       el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Token status' }), el('div', { class: 'tabs' }, pre, live)),
-      el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : DATA.live.length + ' live-token protocols' })
+      el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : liveRows().length + ' live-token protocols' })
     );
   }
 
@@ -220,7 +244,7 @@
     return el('th', { scope: 'col' },
       el('button', { type: 'button', onclick: function () { if (state.sort === key) state.dir = -state.dir; else { state.sort = key; state.dir = -1; } render(); } },
         label,
-        state.sort === key ? el('span', { 'aria-hidden': 'true', text: state.dir < 0 ? ' v' : ' ^' }) : null
+        state.sort === key ? el('span', { 'aria-hidden': 'true', text: state.dir < 0 ? ' ↓' : ' ↑' }) : null
       )
     );
   }
@@ -234,7 +258,11 @@
         el('button', { class: 'button primary', type: 'button', text: 'Clear filters', onclick: function () { state.q = ''; state.category = 'all'; writeHash(); render(); } })
       ));
     }
-    var max = list[0].implied_value_usd || 1;
+    // The bar used to scale to the first row of the filtered list, so a
+    // #2 protocol showed a full bar under a filter and 88% on the full
+    // board. Bars now always scale to the board's global maximum, so a
+    // bar means the same thing in every view.
+    var max = DATA.rows.reduce(function (m, r) { return Math.max(m, r.implied_value_usd); }, 1);
     var tbody = el('tbody');
     list.forEach(function (r) {
       var growth = r.change_7d === null ? 'n/a' : fmtGrowth(r.change_7d);
@@ -257,7 +285,7 @@
           el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(3, Math.round((r.implied_value_usd / max) * 100)) + '%' })),
           el('span', { class: 'num', text: fmtUsd(r.implied_value_usd) })
         )),
-        el('td', { class: 'num', text: 'rank ' + r.rank_low + '–' + r.rank_high }),
+        el('td', { class: 'num', text: 'rank ' + rangeText(r), title: 'Best–worst rank when every row takes its low/high value' }),
         el('td', null, el('span', { class: 'verdict ' + r.verdict, text: r.verdict }))
       );
       tbody.appendChild(tr);
@@ -270,10 +298,10 @@
             sortHeader('implied', 'Rank'),
             sortHeader('name', 'Protocol'),
             sortHeader('tvl', 'TVL'),
-            sortHeader('growth', '7d'),
+            sortHeader('growth', '7d growth'),
             sortHeader('odds', 'Launch odds'),
             sortHeader('implied', 'Expected value'),
-            el('th', { scope: 'col', text: 'Rank range' }),
+            el('th', { scope: 'col', text: 'Rank range', title: 'Best–worst rank when every row takes its low/high value' }),
             el('th', { scope: 'col', text: 'Farm' })
           )),
           tbody
@@ -283,10 +311,20 @@
   }
 
   function liveTable() {
+    var list = liveRows();
+    if (list.length === 0) {
+      return el('div', { class: 'panel' }, el('div', { class: 'empty' },
+        el('h2', { text: 'No live-token protocol matches that filter' }),
+        el('p', { text: 'Clear the search or pick another category to see the live tab again.' }),
+        el('button', { class: 'button primary', type: 'button', text: 'Clear filters', onclick: function () { state.q = ''; state.category = 'all'; writeHash(); render(); } })
+      ));
+    }
     var tbody = el('tbody');
-    DATA.live.forEach(function (r) {
+    list.forEach(function (r) {
+      // No "Status" column any more: every row used to print "live" in it
+      // and "already trades" in the Token column, saying the same thing
+      // twice. The pill alone carries it now.
       tbody.appendChild(el('tr', null,
-        el('td', { class: 'num', text: 'live' }),
         el('td', null, el('div', { class: 'name' }, el('b', { text: r.name }), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') }))),
         el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
         el('td', { class: 'num ' + (r.change_7d !== null && r.change_7d >= 0 ? 'pos' : 'neg'), text: fmtGrowth(r.change_7d) }),
@@ -298,7 +336,7 @@
       el('div', { class: 'table-wrap' },
         el('table', null,
           el('caption', { class: 'sub', text: 'Token live: these protocols already trade, so their market cap is a fact, not a model. They are set aside from the pre-token ranking.' }),
-          el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Status' }), el('th', { scope: 'col', text: 'Protocol' }), el('th', { scope: 'col', text: 'TVL' }), el('th', { scope: 'col', text: '7d' }), el('th', { scope: 'col', text: 'Market cap' }), el('th', { scope: 'col', text: 'Token' }))),
+          el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Protocol' }), el('th', { scope: 'col', text: 'TVL' }), el('th', { scope: 'col', text: '7d growth' }), el('th', { scope: 'col', text: 'Market cap' }), el('th', { scope: 'col', text: 'Token' }))),
           tbody
         )
       )
@@ -334,7 +372,7 @@
     var steps = farmSteps(row);
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
-        el('span', { class: 'brand-name', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + '  ·  range ' + row.rank_low + '–' + row.rank_high }),
+        el('span', { class: 'brand-name', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + '  ·  range ' + rangeText(row) }),
         el('h2', { id: 'detail-title', text: row.name }),
         el('p', { class: 'sub', text: (row.category || 'Other') + ' on ' + (row.chains && row.chains.length ? row.chains.join(', ') : 'an unnamed chain') })
       ),
@@ -359,7 +397,10 @@
         var at = s.indexOf(' Cost: ');
         var action = at >= 0 ? s.slice(0, at) : s;
         var tail = at >= 0 ? s.slice(at + 1) : '';
-        return el('li', null, el('b', { text: action }), el('span', { class: 'cost', text: tail }));
+        // Cost used to sit on its own line under every step, which pushed
+        // steps 6–7 below the fold at 1440x900. It now flows inline after
+        // the action, in the same step, so the whole 7-step plan fits.
+        return el('li', null, el('b', { text: action + ' ' }), el('span', { class: 'cost', text: tail }));
       }))
     ));
     if (typeof dialog.showModal === 'function') {
