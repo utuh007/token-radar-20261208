@@ -10,6 +10,27 @@
 // wider features, ensembles, kNN, Platt calibration, and every size-curve
 // variant tried (Huber, Theil-Sen, exclude-CEX, chain-tier factors) were
 // rejected — same or worse, or better on one split and worse on others.
+// v9 change (radar-7), after a bolder hunt on top of v8 (see PLAN.md §v9):
+// (6) the odds logistic DROPS the shrunk category-rate feature (its slot is
+// now a constant 0 — sweeping its shrinkage k from 5 to 100 kept helping,
+// and dropping it entirely helped more: held-out AUC 0.8137 -> 0.8215,
+// mean AUC 0.7990 -> 0.8022 — the one-hot top-12 flags and the
+// within-category ranks already carry the category signal, and the
+// shrunk rate had become pure noise) and GAINS five listed-year /
+// fine-age-bin flags (listed in 2024 / 2025 / 2026, age under 1 year,
+// age 1–2 years — launch rates by listed year are 2021–23 ~0.78–0.80,
+// 2024 0.51, 2025 0.39, 2026 0.31, a step the capped-age feature does
+// not express), and L2 falls 0.30 -> 0.15. Held-out AUC 0.8137 -> 0.8248,
+// Brier 0.1825 -> 0.1747, mean AUC over 5 splits 0.7990 -> 0.8010,
+// nested-CV AUC 0.7950 -> 0.7988, worst split 0.7649 -> 0.7665. The
+// reverse split is the one that does not improve (0.7976 -> 0.7943),
+// so this is a small, split-dependent gain — but it passes the strict
+// adoption bar on held-out, nested-CV and Brier, and on mean AUC too.
+// The size curve was NOT changed: widening its category-factor clamp
+// 0.5–2 -> 0.25–4 improves the held-out median |log error| 1.1622 ->
+// 1.0688, but the adoption bar is odds-based and a size change cannot
+// pass it, so it is recorded in PLAN.md §v9 as a finding for a later
+// decision, not adopted here.
 // v8 change (radar-6), after a bolder hunt on top of v7 (see PLAN.md §v8):
 // (5) the odds logistic gains eighteen more features — a bulk-add flag
 // (listed_at 2025-05-20: 11 Risk Curators, all pre-token), a name-digit
@@ -187,7 +208,7 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-6';
+export const MODEL_VERSION = 'radar-7';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -365,7 +386,14 @@ function oddsFeatures(p: SnapshotProtocol, asOf: string, rankRefs: RankRefs | nu
   const growth = clamp(finite(p.change_7d, 0), -60, 120) / 100;
   const logTvl = Math.log10(Math.max(p.tvl_usd, 1));
   const logChains = Math.log1p(p.chains.length);
-  const cat = categoryRate.get(p.category ?? 'Other') ?? globalRate;
+  // v9 (radar-7): the shrunk category rate is dropped — its slot is a
+  // constant 0. It is kept in place (rather than re-indexing every
+  // feature after it) so the feature order matches the Python mirror
+  // exactly. categoryRate/globalRate are still computed by fitOdds and
+  // passed in, but no longer read here.
+  void categoryRate;
+  void globalRate;
+  const cat = 0;
   // v2 (radar-3): six interaction features on top of the v1 base six. Each
   // earned its place on the held-out split (AUC 0.7238 -> 0.7534, Brier
   // 0.2172 -> 0.2059) and the gain held on the reverse split and on three
@@ -413,6 +441,16 @@ function oddsFeatures(p: SnapshotProtocol, asOf: string, rankRefs: RankRefs | nu
     NAME_DIGIT.test(p.name) ? 1 : 0,
     ...TOP_CATEGORIES.map((c) => ((p.category ?? 'Other') === c ? 1 : 0)),
     tvlRank, tvlRank * tvlRank, ageRank, growthRank,
+    // v9 (radar-7): listed-year and fine-age-bin flags. Launch rates by
+    // listed year fall off a step (2021–23 ~0.78–0.80, 2024 0.51, 2025
+    // 0.39, 2026 0.31) that the capped-age feature does not express.
+    // A listed year is a deterministic function of listed_at (a field
+    // the snapshot itself carries), not a list of names.
+    p.listed_at !== null && p.listed_at.startsWith('2026') ? 1 : 0,
+    p.listed_at !== null && p.listed_at.startsWith('2025') ? 1 : 0,
+    p.listed_at !== null && p.listed_at.startsWith('2024') ? 1 : 0,
+    age !== null && age < 365 ? 1 : 0,
+    age !== null && age >= 365 && age < 730 ? 1 : 0,
   ];
 }
 
@@ -463,7 +501,12 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   // 0.7943 at 0.20, 0.7945 at 0.25, 0.7950 at 0.30, 0.7947 at 0.35, with
   // held-out AUC 0.8129 / 0.8134 / 0.8137 / 0.8142 — 0.30 is the nested-CV
   // peak, and 0.35's held-out edge is noise with a worse nested Brier.
-  const L2 = 0.30;
+  // v9 (radar-7): L2 falls to 0.15. Dropping the noisy category-rate
+  // feature leaves a 47-feature fit that needs less shrinkage: the
+  // nested-CV plateau is flat (0.7988 at 0.15, 0.7985 at 0.20, 0.7989
+  // at 0.25, 0.7985 at 0.30), and 0.15 wins on mean AUC (0.8010),
+  // Brier (0.1747), worst split (0.7665) and held-out (0.8248).
+  const L2 = 0.15;
   for (let iter = 0; iter < 2000; iter++) {
     const grad = Array.from({ length: nFeatures }, () => 0);
     for (let i = 0; i < raw.length; i++) {
