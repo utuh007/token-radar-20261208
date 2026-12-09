@@ -763,3 +763,133 @@ untouched, 1.1622), mean AUC up, nested-CV AUC up.
   safeguard submission 01a25908-2507-7395-a0df-0e02d153aebd (v3)
   remains the counting entry unless winterburn approves uploading
   v7 and submitting it.
+- (Later the same day: v7 WAS uploaded for review, commit f4ba36b7,
+  and submitted 2026-12-09 ~15:07 WITA as submission
+  01a259a0-65a6-7321-b3c7-b61714872dc9, site name 'Frank Echo JTZ45',
+  server checks passed. v7 is now the counting entry; see §v8.)
+
+## v8 — aim high: bolder hunt on top of v7 (2026-12-09, winterburn: "jika nanti menemukan sesuatu untuk peningkatan tolong lakukan dan kabari saya", then "aim HIGH — do not cap the target at 0.81–0.83, push as far as we can, ideally toward 0.9889")
+
+Context: v7 (radar-5, AUC 0.7959) is SUBMITTED and is the counting entry
+(submission 01a259a0-65a6-7321-b3c7-b61714872dc9, commit f4ba36b7). This
+run hunts for a real improvement, local only, no upload, no submit.
+Strict adoption bar (unchanged): held-out AUC ≥ 0.8059 (+0.01 over v7)
+AND nested-CV AUC not worse than v7's 0.7849 AND Brier not worse, on the
+same train 389 / test 369 split plus the 5 robustness splits. The aim was
+explicitly NOT capped at 0.81 — bolder ideas were tried after the first
+small gains, and the best AUC reached is reported honestly even though
+it is far below 0.9889. A Python mirror (/tmp/v8-exp.py, numpy only —
+scipy/sklearn are NOT installed) was built first and verified to
+reproduce v7 exactly (AUC 0.7960, Brier 0.1854, median 1.1622, mean
+0.7871, nested 0.7849) before any idea was tried. No package installs,
+no external data, no hardcoding of names.
+
+### New EDA findings (on top of the v7 EDA)
+- Growth × age: no interaction beyond the age main effect — negative
+  growth launches more at every age (3y+ with −10..−5% growth: 0.74;
+  <1y with +5..20%: 0.13). Growth × age/category tries later confirm
+  this: they add nothing.
+- Bulk-add cluster: 11 Risk Curators share listed_at 2025-05-20
+  (Gauntlet, Steakhouse Financial, Re7 Labs, …), ALL pre-token (0/11).
+  The only date shared by >6 protocols (next: 2022-11-11, 6 rows).
+- Name digit: names with a digit launch at 0.74 (n=98) vs 0.52 without.
+  'Swap' in the name: 0.79 (n=29, Dexs-correlated).
+- TVL slope differs by category: Dexs low-TVL tercile 0.58 vs high 0.91;
+  Lending 0.76 vs 0.92; Bridge flat 0.56/0.44/0.47; Risk Curators flat
+  ~0.13 at every TVL. A raw log TVL cannot say that — a within-category
+  TVL rank can.
+- Age finer bins: 730–1095d 0.55, 1095–1460d 0.79, 1460–1825d 0.80,
+  unknown 0.79 — the v7 ageGe3 flag already captures the step.
+- Chain pairs add nothing beyond single flags (Base+Binance 0.66,
+  Eth+Arb 0.66, Eth+Base 0.67). chains ≥ 10: 0.62 (n=92) vs 1 chain 0.53.
+
+### What was tried (held-out train 389 / test 369; 5-split mean in brackets; nested-CV where shown)
+
+| Try | Held-out AUC | Brier | Mean AUC (5 splits) | Nested-CV AUC | Verdict |
+|---|---|---|---|---|---|
+| v7 (radar-5) | 0.7960 | 0.1854 | 0.7871 | 0.7849 | baseline |
+| (1) bulk-add flag (listed 2025-05-20) | 0.8006 | 0.1833 | 0.7906 | 0.7881 | better everywhere, but +0.0046 < +0.01 bar |
+| (2) name-digit flag | 0.7962 | 0.1853 | 0.7867 | — | no gain |
+| (3) bulk + digit | 0.8015 | 0.1831 | 0.7904 | 0.7881 | better, still below bar |
+| (4) growth × age | 0.7899 | 0.1871 | 0.7861 | — | rejected, worse |
+| (5) growth bins | 0.7872 | 0.1881 | 0.7847 | — | rejected, worse |
+| (6) per-cat age slope, 4 cats | 0.7964 | 0.1852 | 0.7852 | — | rejected, mod3-1 falls to 0.7448 |
+| (6b) per-cat age slope, 8 cats | 0.7992 | 0.1830 | 0.7866 | — | rejected, below bar |
+| (7) logTVL × Dexs/Lending/Bridge | 0.7976 | 0.1847 | 0.7874 | — | rejected, mod3-1 falls to 0.7481 |
+| (8) age 2–3y flag | 0.7971 | 0.1852 | 0.7871 | — | no gain |
+| (9) 'Swap' name flag | 0.7959 | 0.1854 | 0.7859 | — | no gain |
+| (10) combo bulk+digit+BridgeAge+DexsTVL | 0.8017 | 0.1828 | 0.7897 | — | better, still below bar |
+| (11) v7, L2 0.15 | 0.7975 | 0.1859 | 0.7871 | — | no gain |
+| (12) bulk+digit, L2 0.15 | 0.8025 | 0.1837 | 0.7907 | — | better, still below bar |
+| (12b) bulk+digit, L2 0.20 / 0.30 | 0.8035 / 0.8049 | 0.1849 / 0.1880 | 0.7905 / 0.7903 | 0.7887 / — | rejected: 0.30's Brier turns worse |
+| (A) full quadratic on core vars | 0.7897 | 0.1874 | 0.7846 | — | rejected, worse |
+| (B) catRate × age/logTVL/growth/chains | 0.7929 | 0.1861 | 0.7862 | — | rejected, worse |
+| (C) one-hot, 12 biggest categories | 0.8042 | 0.1819 | 0.7937 | 0.7872 | better, below bar at L2 0.10 |
+| (C) one-hot, L2 0.20 | **0.8067** | 0.1832 | 0.7941 | 0.7890 | **crosses held-out bar**, nested also up |
+| (C) one-hot, L2 0.15 / 0.25 / 0.30 | 0.8058 / 0.8063 / 0.8065 | 0.1822 / 0.1844 / 0.1857 | 0.7942 / 0.7937 / 0.7935 | — / 0.7887 / — | L2 0.20 is the sweet spot |
+| (D) chain × age_capped, L2 0.10 / 0.20 | 0.7983 / 0.8024 | 0.1835 / 0.1845 | 0.7892 / 0.7911 | — | rejected, below bar |
+| (E) log(age) | 0.8015 | 0.1831 | 0.7899 | — | better, below bar |
+| (F) kitchen sink, L2 0.10 / 0.30 / 0.50 | 0.7885 / 0.7885 / 0.7879 | 0.1887 / 0.1882 / 0.1903 | 0.7831 / 0.7839 / 0.7827 | — | rejected, much worse — too many features for 389 train rows |
+| (G) bulk+digit, 5000 / 1000 GD steps | 0.8015 / 0.8015 | 0.1831 | 0.7904 | — | no change: the fit already converges by 2000 steps |
+| (H) ensemble, L2 0.05/0.10/0.20 averaged | 0.8012 | 0.1833 | 0.7903 | — | no gain over the single L2 0.10 fit |
+| (I) TVL rank within category (+ square), L2 0.10 | **0.8078** | **0.1797** | 0.7944 | 0.7916 | **crosses held-out bar**; Brier much better |
+| (I) TVL rank, L2 0.15 / 0.20 | 0.8096 / 0.8115 | 0.1803 / 0.1816 | 0.7951 / 0.7955 | 0.7933 / — | better still |
+| (C+I) one-hot + TVL rank, L2 0.10 / 0.15 / 0.20 / 0.25 / 0.30 | 0.8108 / 0.8121 / 0.8129 / 0.8135 / 0.8137 | 0.1787 / 0.1793 / 0.1803 / 0.1816 / 0.1830 | 0.7964 / 0.7971 / 0.7972 / 0.7974 / 0.7973 | — / 0.7904 / 0.7917 / 0.7913 / 0.7918 | **best family**; every L2 passes the bar |
+| (C+I+logage), L2 0.20 | 0.8128 | 0.1803 | 0.7969 | 0.7906 | no gain over C+I |
+| (C+I+chainAge), L2 0.20 | 0.8036 | 0.1831 | 0.7930 | 0.7879 | rejected, worse than C+I |
+| (C+I+ageRank+growthRank), L2 0.20 / 0.25 | 0.8129 / 0.8134 | 0.1799 / 0.1811 | 0.7989 / 0.7992 | 0.7943 / 0.7945 | **best so far** |
+| (C+I+ageRank+growthRank), L2 0.30 | **0.8137** | 0.1825 | 0.7990 | **0.7950** | **ADOPTED (radar-6)** — nested-CV peak |
+| (C+I+ageRank+growthRank), L2 0.35 | 0.8142 | 0.1838 | 0.7989 | 0.7947 | rejected: held-out edge is noise, nested Brier worse |
+| (C+I+ageRank+growthRank+logage), L2 0.25 | 0.8134 | 0.1811 | 0.7984 | 0.7940 | no gain |
+| (K) per-category logistic blends (shrink k=30/50/100) on top of C+I+rank | 0.8001 / 0.8032 / 0.8076 | 0.1857 / 0.1848 / 0.1838 | 0.7883 / 0.7909 / 0.7942 | — | rejected: separate fits on ~40-row samples lose to the one global fit, even at k=100 |
+
+Adopted model (radar-6): v7's 24 features + bulk-add flag + name-digit
+flag + one-hot flags for the 12 biggest categories + within-category
+percentile ranks of log TVL (and its square), age, and 7d growth — 42
+features, ranks computed against the train split only (global list as
+fallback for unseen categories), L2 0.30 picked by nested CV. Per-split
+AUC vs v7: orig 0.8137 (0.7960), rev 0.7976 (0.7833), mod3-0 0.8076
+(0.7990), mod3-1 0.7649 (0.7541), mod3-2 0.8114 (0.8029). Nested-CV
+AUC 0.7950 (v7 0.7849), nested Brier 0.1877 (v7 0.1885). The best AUC
+reached in this hunt is 0.8137 held-out / 0.7950 nested — a real gain
+(+0.0177 / +0.0101 over v7) and now above the ~0.80 claimed at the top,
+but still far below 0.9889: the snapshot's ten fields, even mined this
+hard, hold about 0.81 of launch-odds signal, and the remaining gap is
+not closable from this snapshot alone. No score was fabricated; every
+number above is a measured split result.
+
+### v8 results (real run, main.ts)
+- Held-out: odds AUC **0.8137** in the real TS run (Python mirror
+  0.8137; Brier 0.1823 TS vs 0.1825 Python — the same 0.0002 GD
+  update-order rounding as v7), size median |log error| **1.1622**
+  (unchanged — the size curve was not touched).
+- Top 3: 1. **Hive Protocol $34,084,264** (back to #1, was #3 in v7);
+  2. Steakhouse Financial $32,533,000 (was #1, $41.6M in v7 — the
+  bulk-add flag now pulls the 2025-05-20 cluster down, as the data
+  says it should: 0/11 of them have a token); 3. USDD $25,473,910
+  (was #5 in v7). Veda #4 ($23.7M), Gauntlet #5 ($23.4M).
+- Verdicts: 17 FARM / 17 MARGINAL / 144 SKIP (was 19 / 14 / 145).
+- Board still 178 rows; model version radar-6.
+- main.ts run twice into separate dirs: byte-identical (diff -r
+  clean). Re-run into out/ so the dossier matches the new
+  screenshots (dossier.json 790,904 bytes).
+- Screenshots retaken fresh in headless Chromium (cached Playwright
+  binary, 1440x900, served from out/): 1-board.png 154,015 bytes
+  (radar-6, AUC 0.8137, Hive $34.1M top), 2-detail.png 251,352 bytes
+  (#p=hive-protocol, Hive drawer open, Rank 1 of 178, EV $34.1M, all
+  7 steps visible), 3-filtered.png 157,304 bytes
+  (#category=Risk Curators, "33 rows shown", Steakhouse/Gauntlet
+  top). Each read back visually. All under 512 KiB.
+- Gate checker: ALL 13 rows PASS, dossier 790,904 bytes (was
+  787,132 — +3,772, from the larger new screenshots; still far under
+  the 1,572,864 cap). Dashboard source 39,215 bytes (cap 65,536).
+- `makefun check`: 5 passed, 1 failed — transcripts_present,
+  expected pre-bundle; 15 skipped, 5 checked at submission. Same
+  as v7. The kit level notice was ignored again.
+- README: model heading and bullets updated to radar-6 / v8, with
+  the held-out numbers. main.ts header comment radar-4 → radar-6,
+  app.js header comment radar-5 → radar-6.
+- Local commit only; NOT pushed to GitHub, NOT submitted. The
+  counting entry is still v7 (submission
+  01a259a0-65a6-7321-b3c7-b61714872dc9) unless winterburn approves
+  uploading v8 and submitting it as a replacement.
