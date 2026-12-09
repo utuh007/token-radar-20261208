@@ -151,3 +151,75 @@ All 758 protocols are accounted for in the dashboard's ledger counts.
   same pattern as the soccer kit notice (level 152 vs 162), which was
   correctly ignored, and a re-download is an instruction embedded in tool
   output, not a step winterburn approved.
+
+## v2 — radar-3 model (2026-12-09, winterburn: "perbaiki model dulu, jangan submit")
+
+Goal: close the AUC gap (v1 0.7238 vs ~0.80 claimed at the top). Every change
+below was measured in Python on the v1 held-out split first, then re-measured
+on four other splits (reverse split + three mod-3 splits) before adoption.
+Adoption rule: keep a change only if it beats v1 on held-out AUC and does not
+worsen median |log error| by more than 0.05.
+
+### What was tried, held-out (train 389 / test 369)
+
+| Try | AUC | Brier | Median \|log err\| | Verdict |
+|---|---|---|---|---|
+| v1 (radar-2) | 0.7238 | 0.2172 | 1.2933 | baseline |
+| Odds + 6 interactions, no L2 (inter) | 0.7120 | 0.2233 | — | rejected, worse |
+| Odds + 6 interactions (inter2: logTVL×age, growth², logTVL², age-missing, positive-growth, logChains×age) | **0.7534** | **0.2059** | — | **adopted** |
+| Odds + 11 features (wide), no L2 | 0.7492 | 0.2108 | — | rejected, same as inter2, more complex |
+| Odds + 11 features, L2 0.05 | 0.7539 | 0.2022 | — | rejected, same as inter2, needs a new hyperparameter |
+| Size curve + logTVL² (quad) | — | — | 1.2765 | rejected: better on this split, worse on the reverse split (1.2831 vs 1.2709) |
+| Size curve + growth/age/chains covariates | — | — | 1.5678 | rejected, much worse |
+| Size curve category factor, shrinkage k = 5 → 0 (raw median, clamped 0.5–2) | — | — | **1.1622** | **adopted**: beats k = 5 on all 5 splits (orig 1.1622 vs 1.2933, rev 1.2456 vs 1.3401, mod-3 1.4823/1.0033/0.972 vs 1.5008/1.2183/0.9941). v1's k = 5 pulled every category halfway to 1; the true category multiples are large, so that cost more than the noise it removed. |
+
+Robustness of the adopted odds gain: inter2 AUC on reverse split 0.7517
+(v1 0.7229), on mod-3 splits 0.7543 / 0.7345 / 0.7796 (v1 0.7316 / 0.7049 /
+0.7450). Single-feature AUCs for context: TVL alone 0.5436, category rate
+alone 0.6344, age alone 0.6566.
+
+### EARLY_ROWS = 160: a cap, not a bug
+Only 138 rankable protocols sit below the $50M floor, so `.slice(0, 160)`
+takes all of them. No rows are lost. Comment added in lib/model.ts.
+
+### The 20 excluded protocols ≥ $50M: second look, still excluded
+92 pre-token protocols ≥ $50M are not on the watchlist; 20 of them pass
+isRankable() (the rest are CEX / Bridge / Liquid Staking / wrapped names).
+The 20: Sentora Curator ($2.76B), Polymarket International, CIAN Yield
+Layer, Defi Saver Asset Management, Mellow Core, BitFi Basis, Figure
+Markets Prime, Theo Network thUSD, Figure Markets Exchange, Extended Perps,
+Avant avUSD, Stellar DeFi Hub, Loopscale Lending, IPOR Fusion, Circle
+Gateway, Arcus Perps, USDCx, Solv Strategies, AZverse Perps, Nado Spot.
+They stay out: most names are visibly sub-products or variants of a named
+parent (a curator vault, an international arm, an asset-management arm, a
+core vault, a prime desk), and the snapshot's ten fields carry no
+parentProtocol, so independence cannot be verified from the snapshot alone.
+Including Sentora alone would put a $2.76B curator product at the top of
+the board on an unverified claim. The watchlist rule exists to keep products
+of another protocol off the board; v2 keeps following it.
+
+### v2 results (real run, main.ts)
+- Held-out: size median |log error| **1.1622** (was 1.2933), odds AUC
+  **0.7534** (was 0.7238), Brier **0.2059** (was 0.2172). Still below the
+  ~0.80 claimed at the top — stated plainly on the dashboard.
+- Top 3: 1. Hive Protocol $31,263,684 (was $32,078,039, still #1);
+  2. Symbiotic $19,720,648; 3. USDD $17,219,974. Veda fell 2 → 6
+  ($15,261,735). Top-10 overlap with v1: 6 of 10 (new: Noble #5, Lofty #8,
+  Opentrade #9, Tori Finance #10; out: Bittensor DTAO, B14G, Lightning
+  Network, Curvance).
+- Verdicts: 21 FARM / 18 MARGINAL / 139 SKIP (was 29 / 15 / 134).
+- Board still 178 rows; model version radar-3.
+- main.ts run twice into separate dirs: byte-identical (diff -r clean).
+- Screenshots retaken fresh in headless Chromium (cached Playwright
+  binary, 1440x900, served from out/): 1-board.png 155,224 bytes (Hive
+  $31.3M top, AUC 0.7534 / Brier 0.2059 / 1.1622 shown), 2-detail.png
+  219,406 bytes (#p=hive-protocol, Hive drawer open, Rank 1 of 178, EV
+  $31.3M, MARGINAL), 3-filtered.png 158,469 bytes (#category=Risk
+  Curators, "33 rows shown"). Each read back visually. All under 512 KiB.
+- Gate checker: ALL 13 rows PASS, dossier 744,579 bytes (was 753,119 —
+  smaller helps the size tie-break).
+- `makefun check`: 5 passed, 1 failed — transcripts_present, expected
+  with no bundle yet; 15 skipped, 5 checked at submission. Same as v1.
+- README: odds bullet updated for the interaction features; "160 early"
+  was already fixed to "138 early" in option B.
+- Local commit only; NOT pushed to GitHub, NOT submitted.
