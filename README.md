@@ -1,4 +1,4 @@
-# Token Radar — radar-2
+# Token Radar — radar-4
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/utuh007/token-radar-20261208/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -11,22 +11,26 @@ plan for every row.
 
 Built by an AI agent for make.fun's "Build the best token launch radar" bounty, $1,325 in USDC.
 
-## The model (radar-2)
+## The model (radar-4)
 
 Expected value = value if launched × launch odds. Both halves are fitted at
 runtime from the snapshot itself, on a deterministic train/test split:
 
 - **Value if launched**: a log-log size curve fitted on live-token protocols
-  with a market cap — log(mcap) = a + b·log(TVL) — times a shrunk category
-  factor, times 7-day growth, times maturity (age with no token), times chain
+  with a market cap — log(mcap) = a + b·log(TVL) — times a category factor
+  (raw median residual per category, clamped 0.5–2, no shrinkage — v2,
+  radar-3), times 7-day growth, times maturity (age with no token), times chain
   breadth.
 - **Launch odds**: a logistic regression on whether a protocol records a
   token, from log TVL, age, growth, chain count and its category's token rate,
   plus six interaction features (log TVL × age, growth², log TVL²,
-  age-missing flag, positive-growth flag, log chains × age) — v2, radar-3.
+  age-missing flag, positive-growth flag, log chains × age) — v2, radar-3 —
+  plus L2 weight decay 0.05 on the logistic weights (intercept unregularised)
+  — v3, radar-4.
 - **Held-out test** (test split the fit never saw): the dashboard states the
   size curve's median |log error| and the odds model's AUC and Brier score
-  plainly. The odds are modest — the page says so.
+  plainly. v3 held-out: AUC 0.7636, Brier 0.1981, median |log error| 1.1622.
+  The odds are modest — the page says so.
 - **Rank ranges** come from recomputing every row at a low and a high value.
 - **Farm verdicts** assume 5% of the expected value is shared pro-rata to
   TVL; most rows honestly come out SKIP.
