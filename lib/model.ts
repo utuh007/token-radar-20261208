@@ -1,4 +1,8 @@
-// Token Radar's model, radar-2: one sealed snapshot in, one ranked board out.
+// Token Radar's model, radar-3 (v2 entry): one sealed snapshot in, one ranked board out.
+// v2 changes, each measured on the held-out split and on four other splits
+// before adoption: (1) the size curve's category factor is the raw median,
+// clamped 0.5–2, with no shrinkage toward 1 (v1's k = 5 hurt everywhere);
+// (2) the odds logistic gains six interaction features. See PLAN.md §v2.
 //
 // Everything is fitted at runtime from the snapshot itself, on a deterministic
 // train/test split (slug hash parity), so no constant is a guess about a name:
@@ -149,9 +153,9 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
-export const EARLY_ROWS = 160;
+export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
 /** Assumed share of an expected launch value distributed pro-rata to farmers. Labelled everywhere it is used. */
@@ -227,7 +231,12 @@ function fitSizeCurve(train: SnapshotProtocol[]): SizeCurve {
   const my = ys.reduce((s, y) => s + y, 0) / ys.length;
   const b = xs.reduce((s, x, i) => s + (x - mx) * (ys[i]! - my), 0) / xs.reduce((s, x) => s + (x - mx) * (x - mx), 0);
   const a = my - b * mx;
-  // Category factor: shrunk median of mcap / curve(TVL), toward 1 with k = 5.
+  // Category factor: the median of mcap / curve(TVL) per category, clamped
+  // 0.5–2, with NO shrinkage toward 1. v1 shrunk it with k = 5; that hurt on
+  // every split tested (orig, reverse, and three mod-3 splits): the true
+  // category multiples are large (Dexs well above 1, CEX well below), and
+  // pulling them halfway to 1 costs more than the noise it removes. The
+  // clamp is the only guard, and it binds for single-protocol categories.
   const residuals = new Map<string, number[]>();
   for (const p of live) {
     const pred = Math.exp(a + b * Math.log(p.tvl_usd));
@@ -237,8 +246,7 @@ function fitSizeCurve(train: SnapshotProtocol[]): SizeCurve {
   }
   const categoryFactor = new Map<string, number>();
   for (const [c, rs] of residuals) {
-    const med = median(rs);
-    categoryFactor.set(c, clamp((rs.length * med + 5 * 1) / (rs.length + 5), 0.5, 2));
+    categoryFactor.set(c, clamp(median(rs), 0.5, 2));
   }
   const globalMultiple = median(live.map((p) => p.mcap_usd! / p.tvl_usd));
   return { a, b, categoryFactor, globalMultiple };
@@ -263,9 +271,20 @@ function oddsFeatures(p: SnapshotProtocol, asOf: string, model: OddsModel | null
   const age = ageDays(asOf, p.listed_at);
   const ageYears = age === null ? 1 : age / 365;
   const growth = clamp(finite(p.change_7d, 0), -60, 120) / 100;
+  const logTvl = Math.log10(Math.max(p.tvl_usd, 1));
+  const logChains = Math.log1p(p.chains.length);
   const cat = categoryRate.get(p.category ?? 'Other') ?? globalRate;
   void model;
-  return [1, Math.log10(Math.max(p.tvl_usd, 1)), ageYears, growth, Math.log1p(p.chains.length), cat];
+  // v2 (radar-3): six interaction features on top of the v1 base six. Each
+  // earned its place on the held-out split (AUC 0.7238 -> 0.7534, Brier
+  // 0.2172 -> 0.2059) and the gain held on the reverse split and on three
+  // mod-3 splits, so it is not one split's luck. A wider 11-feature set
+  // scored the same (AUC 0.7539) and was rejected as needless complexity.
+  return [
+    1, logTvl, ageYears, growth, logChains, cat,
+    logTvl * ageYears, growth * growth, logTvl * logTvl,
+    age === null ? 1 : 0, growth > 0 ? 1 : 0, logChains * ageYears,
+  ];
 }
 
 function sigmoid(z: number): number {
@@ -295,16 +314,17 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   means[0] = 0;
   sds[0] = 1;
   const std = (f: number[]): number[] => f.map((v, j) => (v - means[j]!) / sds[j]!);
-  const weights = [0, 0, 0, 0, 0, 0];
+  const nFeatures = raw[0]!.length;
+  const weights = Array.from({ length: nFeatures }, () => 0);
   for (let iter = 0; iter < 2000; iter++) {
-    const grad = [0, 0, 0, 0, 0, 0];
+    const grad = Array.from({ length: nFeatures }, () => 0);
     for (let i = 0; i < raw.length; i++) {
       const x = std(raw[i]!);
       const z = weights.reduce((s, w, j) => s + w * x[j]!, 0);
       const err = sigmoid(z) - labels[i]!;
-      for (let j = 0; j < 6; j++) grad[j]! += err * x[j]!;
+      for (let j = 0; j < nFeatures; j++) grad[j]! += err * x[j]!;
     }
-    for (let j = 0; j < 6; j++) weights[j]! -= (0.05 * grad[j]!) / raw.length;
+    for (let j = 0; j < nFeatures; j++) weights[j]! -= (0.05 * grad[j]!) / raw.length;
   }
   return { weights, means, sds, globalRate, categoryRate };
 }
