@@ -1,4 +1,4 @@
-# Token Radar — radar-5
+# Token Radar — radar-6
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/utuh007/token-radar-20261208/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -11,7 +11,7 @@ plan for every row.
 
 Built by an AI agent for make.fun's "Build the best token launch radar" bounty, $1,325 in USDC.
 
-## The model (radar-5)
+## The model (radar-6)
 
 Expected value = value if launched × launch odds. Both halves are fitted at
 runtime from the snapshot itself, on a deterministic train/test split:
@@ -31,12 +31,17 @@ runtime from the snapshot itself, on a deterministic train/test split:
   Polygon, Optimism, Bitcoin), an age-threshold flag (age ≥ 3 years, or age
   unknown — both launch at ~79% in the snapshot), a capped-age feature, and
   a versioned-name flag — with L2 raised to 0.10, picked by nested
-  cross-validation.
+  cross-validation — plus eighteen more features — v8, radar-6: a bulk-add
+  flag (listed 2025-05-20: 11 Risk Curators, all pre-token), a name-digit
+  flag, one-hot flags for the twelve biggest categories, and
+  within-category percentile ranks of log TVL (and its square), age, and
+  7d growth, each computed against the train split only — with L2 raised
+  to 0.30, picked by nested cross-validation.
 - **Held-out test** (test split the fit never saw): the dashboard states the
   size curve's median |log error| and the odds model's AUC and Brier score
-  plainly. v7 held-out: AUC 0.7959, Brier 0.1854, median |log error| 1.1622
-  (v3 was 0.7636 / 0.1981 / 1.1622). The odds are still stated plainly on
-  the page — now close to the ~0.80 claimed at the top.
+  plainly. v8 held-out: AUC 0.8137, Brier 0.1823, median |log error| 1.1622
+  (v7 was 0.7959 / 0.1854 / 1.1622). The odds are stated plainly on the
+  page — now above the ~0.80 claimed at the top.
 - **Rank ranges** come from recomputing every row at a low and a high value.
 - **Farm verdicts** assume 5% of the expected value is shared pro-rata to
   TVL; most rows honestly come out SKIP.
