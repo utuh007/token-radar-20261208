@@ -44,6 +44,13 @@ button { cursor: pointer; }
 .top-meta span { white-space: nowrap; }
 .lede { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr); gap: var(--step-6); padding: var(--step-6) 0 var(--step-5); }
 .lede p { color: var(--muted); max-width: 62ch; margin-top: var(--step-2); }
+/* v5.1: compact model summary, one line in the lede above the board. It
+   pushes the board down by one 13px line plus its 8px top margin (~21px),
+   inside the 40px budget, so the board's top rows stay in the first shot. */
+/* The lede's paragraphs are capped at 62ch, which wrapped this summary to
+   two lines. One line at desktop width: no cap, no wrap. Narrow screens
+   (≤900px, lede single-column) allow the wrap back, below. */
+.model-line { font-size: 13px; line-height: 1.45; max-width: none; white-space: nowrap; }
 .facts { display: grid; gap: var(--step-2); align-content: start; border-left: 1px solid var(--border); padding-left: var(--step-5); }
 .fact { display: flex; align-items: baseline; justify-content: space-between; gap: var(--step-3); }
 .fact b { font-family: var(--font-num); font-size: 15px; font-weight: 500; }
@@ -95,7 +102,10 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
 .empty p { color: var(--muted); }
 .button { min-height: 36px; padding: 0 var(--step-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); z-index: 10; background: var(--surface); border-left: 1px solid var(--border); padding: var(--step-4) var(--step-5); overflow-y: auto; margin: 0 0 0 auto; max-height: 100%; }
+/* v5.1: the drawer overflowed by 4px (scrollH 898 vs clientH 894). Top and
+   bottom padding 16px -> 12px removes 8px of content height, so the
+   scroll height equals the client height and all 7 steps still fit. */
+.detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); z-index: 10; background: var(--surface); border-left: 1px solid var(--border); padding: var(--step-3) var(--step-5); overflow-y: auto; margin: 0 0 0 auto; max-height: 100%; }
 .detail::backdrop { background: rgba(0, 0, 0, 0.5); }
 .detail-head { display: flex; align-items: start; justify-content: space-between; gap: var(--step-4); }
 .close { flex: none; min-height: 32px; padding: 0 var(--step-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
@@ -121,6 +131,7 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
   .brand-name { white-space: nowrap; }
   .top-meta { justify-content: flex-start; }
   .lede { grid-template-columns: 1fr; gap: var(--step-4); }
+  .model-line { white-space: normal; }
   .facts { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: var(--step-4); }
   .evidence { grid-template-columns: repeat(2, 1fr); }
   .ledger { grid-template-columns: 1fr; }
@@ -135,4 +146,24 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
   .field input, .field select { min-width: 0; width: 100%; }
   th, td { padding: var(--step-2); }
   .bar { width: 70px; }
+}
+
+/* v5.1: at ≤900px the 8-column board table becomes stacked cards, one
+   card per protocol, same data in the same order. No horizontal scroll at
+   768px or 390px. The desktop table above 900px is untouched: this block
+   only restyles the same table, and the data-label attributes on every
+   cell supply each card row's label. The live table gets the same
+   treatment, since it is the same panel/table markup. */
+@media (max-width: 900px) {
+  .panel .table-wrap { overflow-x: visible; }
+  .panel table { display: block; }
+  .panel table caption { display: block; padding: var(--step-3) var(--step-3) 0; }
+  .panel thead { display: none; }
+  .panel tbody, .panel tbody tr, .panel tbody td { display: block; }
+  .panel tbody tr { padding: var(--step-2) 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .panel tbody tr:last-child { border-bottom: 0; }
+  .panel tbody td { display: flex; justify-content: space-between; align-items: center; gap: var(--step-3); padding: var(--step-1) var(--step-3); border-bottom: 0; }
+  .panel tbody td::before { content: attr(data-label); color: var(--muted); font-size: 12px; flex: none; }
+  .panel tbody td .name { text-align: right; }
+  .panel tbody td .implied { justify-content: flex-end; }
 }
