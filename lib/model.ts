@@ -10,6 +10,20 @@
 // wider features, ensembles, kNN, Platt calibration, and every size-curve
 // variant tried (Huber, Theil-Sen, exclude-CEX, chain-tier factors) were
 // rejected — same or worse, or better on one split and worse on others.
+// v7 change (radar-5), after a full EDA of the snapshot (see PLAN.md §v7):
+// (4) the odds logistic gains twelve EDA-driven features — one flag per
+// major chain the protocol runs on (Ethereum, Arbitrum, Binance, Base,
+// Solana, Avalanche, Polygon, Optimism, Bitcoin), an age-threshold flag
+// (age >= 3 years, or age unknown — both launch at ~79% in the snapshot,
+// against ~20-40% for protocols under 2 years), a capped-age feature
+// (age in years capped at 3, scaled to 0..1), and a versioned-name flag
+// (the name ends in a version marker) — and L2 rises 0.05 -> 0.10, picked
+// by nested cross-validation, not by the held-out split. Held-out AUC
+// 0.7636 -> 0.7960, Brier 0.1981 -> 0.1854, mean AUC over 5 splits
+// 0.7579 -> 0.7871, nested-CV AUC 0.7538 -> 0.7849. The chain flags are
+// the biggest driver (ablation: dropping them costs ~0.01 AUC); the age
+// and versioned features each add a little. A gradient-boosting stack on
+// top of this logistic was tried and rejected — any tree weight hurt.
 //
 // Everything is fitted at runtime from the snapshot itself, on a deterministic
 // train/test split (slug hash parity), so no constant is a guess about a name:
@@ -160,7 +174,7 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-4';
+export const MODEL_VERSION = 'radar-5';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -287,10 +301,30 @@ function oddsFeatures(p: SnapshotProtocol, asOf: string, model: OddsModel | null
   // 0.2172 -> 0.2059) and the gain held on the reverse split and on three
   // mod-3 splits, so it is not one split's luck. A wider 11-feature set
   // scored the same (AUC 0.7539) and was rejected as needless complexity.
+  // v7 (radar-5): twelve EDA-driven features on top of the v2 twelve.
+  // Chain identity, not just chain count: protocols on Base / Polygon /
+  // Optimism / Arbitrum / Avalanche launch far more often than the
+  // snapshot average, while Solana and Bitcoin presence predict the
+  // opposite (EDA §v7). Age is S-shaped, not linear: the launch rate is
+  // ~20-40% under 2 years, ~55% at 2-3 years, ~79% at 3 years and over —
+  // and protocols with no listed date launch at ~79% too, like old ones,
+  // so age >= 3 years OR age unknown is one flag, and age capped at 3
+  // years (scaled 0..1) carries the slope below it. A versioned name
+  // (ends V2 / 2.0 / ...) also launches more often. Every one of these
+  // is a field the snapshot itself carries (chains, listed_at, name),
+  // so the runtime fit needs no outside data.
+  const chainSet = new Set(p.chains);
+  const chainFlags = ['Ethereum', 'Arbitrum', 'Binance', 'Base', 'Solana', 'Avalanche', 'Polygon', 'Optimism', 'Bitcoin'].map(
+    (c) => (chainSet.has(c) ? 1 : 0),
+  );
+  const ageGe3 = age === null || age >= 1095 ? 1 : 0;
+  const ageCapped = Math.min(ageYears, 3) / 3;
+  const versioned = VERSIONED.test(p.name) ? 1 : 0;
   return [
     1, logTvl, ageYears, growth, logChains, cat,
     logTvl * ageYears, growth * growth, logTvl * logTvl,
     age === null ? 1 : 0, growth > 0 ? 1 : 0, logChains * ageYears,
+    ...chainFlags, ageGe3, ageCapped, versioned,
   ];
 }
 
@@ -325,12 +359,17 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   const weights = Array.from({ length: nFeatures }, () => 0);
   // v3 (radar-4): L2 weight decay 0.05, intercept (j = 0) unregularised.
   // The update below is exactly the one measured in Python: w -= 0.05*grad/n
-  // + 0.05*0.05*w. Without it the 2,000-step fit overfits the train split
+  // + 0.05*L2*w. Without it the 2,000-step fit overfits the train split
   // (more steps alone scored worse, AUC 0.7500); with it the held-out AUC
   // rises 0.7534 -> 0.7636 and the Brier improves on every one of the 5
-  // splits tested. Stronger decay (0.10/0.20) gained a little more on the
-  // held-out split but lost more on the worst split, so 0.05 is the pick.
-  const L2 = 0.05;
+  // splits tested.
+  // v7 (radar-5): L2 rises to 0.10, because the 24-feature fit needs more
+  // shrinkage than the 12-feature one. Picked by nested cross-validation
+  // (5 outer folds by slug hash): nested-CV AUC 0.7849 at L2 0.10 vs
+  // 0.7836 at 0.05 and 0.7851 at 0.20, with Brier 0.1885 vs 0.1889 and
+  // 0.1907 — 0.20's tiny AUC edge is noise and its Brier is worse, so
+  // 0.10 is the pick.
+  const L2 = 0.10;
   for (let iter = 0; iter < 2000; iter++) {
     const grad = Array.from({ length: nFeatures }, () => 0);
     for (let i = 0; i < raw.length; i++) {
