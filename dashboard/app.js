@@ -1,4 +1,4 @@
-// Token Radar radar-7 dashboard. It reads window.RADAR (written beside dashboard/
+// Token Radar radar-10 dashboard. It reads window.RADAR (written beside dashboard/
 // by main.ts) and renders the ranked board, a filterable table, a per-protocol
 // detail drawer with the model's own inputs and the protocol's farm plan.
 // No network: every byte it shows is in data.js.
@@ -219,10 +219,11 @@
       el('div', { class: 'fact' }, el('b', { text: String(f.odds_brier) }), el('span', { text: 'Brier score, held out (lower is better)' })),
       el('div', { class: 'fact' }, el('b', { text: String(f.size_median_log_error) }), el('span', { text: 'Size-curve median |log error|, held out' })),
       // The fourth card used to print the whole size-curve formula in the
-      // big-number slot, wrapping awkwardly across two lines. The slope is
-      // the number that matters here; the full formula stays in the model
-      // panel below the board.
-      el('div', { class: 'fact' }, el('b', { text: Number(f.size_curve_b).toFixed(2) }), el('span', { text: 'Size-curve slope: log(mcap) per log(TVL), fitted on ' + f.train_n + ' train protocols' }))
+      // big-number slot, wrapping awkwardly across two lines. With the
+      // radar-9 quadratic size curve, the curvature is the new number
+      // that matters here; the full formula stays in the model panel
+      // below the board.
+      el('div', { class: 'fact' }, el('b', { text: Number(f.size_curve_c).toFixed(3) }), el('span', { text: 'Size-curve curvature: log(mcap) per log(TVL)², fitted on ' + f.train_n + ' train protocols' }))
     );
   }
 
@@ -357,8 +358,8 @@
       el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
         'expected value = value if launched x launch odds. ' +
-        'value if launched = exp(' + f.size_curve_a + ' + ' + f.size_curve_b + ' x ln(TVL)) x category factor x growth x maturity x chains. ' +
-        'launch odds = logistic fit on whether a protocol records a token, from log TVL, age, 7-day growth, chain count and its category token rate.'
+        'value if launched = exp(' + f.size_curve_a + ' + ' + f.size_curve_b + ' x ln(TVL) + ' + f.size_curve_c + ' x ln(TVL)²) x category factor x growth x maturity x chains. ' +
+        'launch odds = logistic fit on whether a protocol records a token, from log TVL, age, 7-day growth, chain count, chain identity, category, within-category ranks, listed year, name words, a chain-age interaction (old protocols do not launch alike on every chain), a category-age interaction, a bulk-date rule and a chain-growth interaction.'
       ),
       el('p', { class: 'sub', text: 'Both halves are fitted on a train split of this snapshot and tested on the held-out test split: size-curve median |log error| ' + f.size_median_log_error + ', odds AUC ' + f.odds_auc + ', Brier ' + f.odds_brier + '. The odds are modest — the page says so rather than claiming a strong signal. Rank ranges come from recomputing every row at a low and a high value. Farm verdicts assume 5% of the expected value is shared pro-rata to TVL; most rows honestly come out SKIP.' }),
       el('div', { class: 'ledger' }, DATA.ledger.slice(0, 9).map(function (l) {
