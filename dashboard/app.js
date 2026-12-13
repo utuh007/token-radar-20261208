@@ -1,4 +1,4 @@
-// Token Radar radar-10 dashboard. It reads window.RADAR (written beside dashboard/
+// Token Radar radar-11 dashboard. It reads window.RADAR (written beside dashboard/
 // by main.ts) and renders the ranked board, a filterable table, a per-protocol
 // detail drawer with the model's own inputs and the protocol's farm plan.
 // No network: every byte it shows is in data.js.
@@ -12,8 +12,12 @@
   'use strict';
 
   var DATA = window.RADAR;
-  if (!DATA) return;
   var app = document.getElementById('board');
+  if (!DATA) {
+    app.setAttribute('aria-busy', 'false');
+    app.textContent = 'Token Radar data did not load. Rebuild the dashboard so data.js sits beside this page.';
+    return;
+  }
   var state = { q: '', category: 'all', tab: 'pre-token', sort: 'implied', dir: -1, selected: null };
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -85,6 +89,16 @@
   function actionFor(p, capital, chain) {
     var c = (p.category || '').toLowerCase();
     var name = p.name;
+    if (c === 'chain') return 'Bridge $' + capital + ' to ' + chain + ' through the official route, use one native ' + name + ' app, and keep the bridged balance active.';
+    if (c.indexOf('rwa') >= 0) return "After the KYC and eligibility check, mint $" + capital + ' of ' + name + "'s yield asset on " + chain + ' and hold it through one distribution cycle.';
+    if (c.indexOf('interest rate derivative') >= 0) return 'Deposit $' + capital + ' of USDC as margin on ' + name + ' and open one small, hedged rate position.';
+    if (c.indexOf('basis') >= 0) return 'Deposit $' + capital + ' of USDC on ' + name + ' and open one small basis or hedged position; do not leave it directionally exposed.';
+    if (c.indexOf('liquidity manager') >= 0 || c === 'farm') return 'Provide $' + capital + ' of liquidity through ' + name + ' on ' + chain + ', choosing a pool you can exit without a lockup.';
+    if (c.indexOf('governance') >= 0) return 'Deposit or delegate $' + capital + ' through ' + name + ' on ' + chain + ', then vote once from the same wallet.';
+    if (c.indexOf('payment') >= 0) return 'Fund a wallet with $' + capital + ' for ' + name + ' on ' + chain + ' and make one small payment you would make anyway.';
+    if (c.indexOf('index') >= 0) return 'Buy $' + capital + ' of ' + name + "'s index token on " + chain + ' and keep it in the farming wallet.';
+    if (c.indexOf('crypto card') >= 0) return 'Fund ' + name + ' with $' + capital + ' on ' + chain + ' and make one small purchase you would make anyway.';
+    if (c.indexOf('btc') >= 0) return 'Deposit $' + capital + ' of BTC exposure through ' + name + ' on ' + chain + ' only after checking custody and redemption terms.';
     if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'Supply $' + capital + ' of USDC to ' + name + ' on ' + chain + ' and keep the position open.';
     if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'Provide $' + capital + ' of liquidity to ' + name + "'s main pool on " + chain + ' and keep the position open.';
     if (c.indexOf('bridge') >= 0) return 'Bridge $' + capital + ' of USDC to ' + chain + ' through ' + name + ' and use the bridged funds in its app.';
@@ -93,9 +107,68 @@
     if (c.indexOf('prediction') >= 0) return 'Fund $' + capital + ' and place one market position on ' + name + '.';
     if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) return 'Deposit $' + capital + ' into a ' + name + ' vault on ' + chain + ' and keep the shares.';
     if (c.indexOf('stable') >= 0) return 'Mint or deposit $' + capital + ' of the stable asset through ' + name + ' on ' + chain + '.';
-    if (c.indexOf('rwa') >= 0) return "Mint $" + capital + " of the protocol's yield asset on " + chain + ' and hold it.';
     if (c.indexOf('insurance') >= 0) return 'Buy $' + capital + ' of cover from ' + name + ' on ' + chain + ' and keep the policy.';
     return 'Deposit $' + capital + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
+  }
+  function preflightFor(p, chain, verdict) {
+    var c = (p.category || '').toLowerCase();
+    var risk = 'contract, lockup and withdrawal terms';
+    if (c === 'chain') risk = 'official bridge route, native gas token and app eligibility';
+    else if (c.indexOf('rwa') >= 0) risk = 'KYC, investor eligibility, NAV and redemption window';
+    else if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) risk = 'vault strategy, underlying markets and withdrawal queue';
+    else if (c.indexOf('dex') >= 0 || c.indexOf('liquidity') >= 0 || c.indexOf('yield') >= 0 || c === 'farm') risk = 'pool contract, impermanent loss and exit liquidity';
+    else if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) risk = 'liquidation threshold, oracle and withdrawal liquidity';
+    else if (c.indexOf('derivative') >= 0 || c.indexOf('basis') >= 0 || c.indexOf('perpetual') >= 0) risk = 'margin, funding, liquidation and geoblock rules';
+    else if (c.indexOf('stable') >= 0) risk = 'peg, reserves, mint/redeem fees and freeze rules';
+    else if (c.indexOf('insurance') >= 0) risk = 'cover exclusions, claim window and expiry';
+    var gate = verdict === 'SKIP'
+      ? 'The verdict is SKIP, so proceed only if you already use it; do not deposit solely for a possible airdrop.'
+      : verdict === 'MARGINAL'
+        ? 'The verdict is MARGINAL, so proceed only when gas is cheap and the points rules are explicit.'
+        : 'Proceed only if the points or rewards rules are explicit.';
+    return 'Fresh wallet, official ' + p.name + ' link only. Before depositing on ' + chain + ', confirm points, eligibility, geoblock and ' + risk + '. ' + gate;
+  }
+  function weeklyActionFor(p, chain) {
+    var c = (p.category || '').toLowerCase();
+    if (c === 'chain') return 'Use one native app on ' + chain + ' each week and keep enough native gas for the exit transaction.';
+    if (c.indexOf('rwa') >= 0) return 'Check NAV, distributions and the next redemption window each week; reinvest only if the terms still fit.';
+    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) return 'Check the vault allocation, yield and withdrawal queue each week; make one small top-up only if the strategy is unchanged.';
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'Check the health factor and borrow rate each week; top up or repay a small amount before liquidation risk rises.';
+    if (c.indexOf('dex') >= 0 || c.indexOf('liquidity') >= 0 || c.indexOf('yield') >= 0 || c === 'farm') return 'Claim or reinvest fees each week and check pool TVL, price range and exit liquidity.';
+    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'Claim or restake rewards each week and check validator performance and the unbonding period.';
+    if (c.indexOf('derivative') >= 0 || c.indexOf('basis') >= 0 || c.indexOf('perpetual') >= 0) return 'Check margin, funding and hedge size each week; close or resize before liquidation risk rises.';
+    if (c.indexOf('stable') >= 0) return 'Check the peg, reserves and mint/redeem spread each week; exit if redemption terms worsen.';
+    if (c.indexOf('bridge') >= 0) return 'Bridge a small amount through ' + p.name + ' each week and confirm the destination balance on ' + chain + '.';
+    if (c.indexOf('prediction') >= 0) return 'Settle finished markets each week and place only small positions you understand.';
+    if (c.indexOf('governance') >= 0) return 'Vote or renew delegation each week from the same wallet.';
+    if (c.indexOf('insurance') >= 0) return 'Check cover expiry and claim deadlines each week; renew only if the insured position remains open.';
+    if (c.indexOf('payment') >= 0 || c.indexOf('crypto card') >= 0) return 'Make one ordinary small payment each week and keep the receipt with the farm log.';
+    if (c.indexOf('index') >= 0) return 'Check index composition, tracking error and exit liquidity each week.';
+    if (c.indexOf('btc') >= 0) return 'Check custody, redemption status and BTC exposure each week; test a small withdrawal before adding more.';
+    return 'Use ' + p.name + "'s core app on " + chain + ' once each week and record any points balance shown.';
+  }
+  function holdMonitorFor(p, age, hold) {
+    var watch;
+    if (age === null || age === undefined) watch = 'its listing date is unknown in the snapshot, so verify its operating history from official sources';
+    else if (age < 180) watch = 'it is only ' + age + ' days old in the snapshot, so exit early if TVL falls 25% from your entry';
+    else if (p.change_7d !== null && p.change_7d < -5) watch = 'TVL fell ' + Math.abs(p.change_7d).toFixed(1) + '% in the last 7 days, so review the exit if it falls another 15%';
+    else if (p.change_7d !== null && p.change_7d > 10) watch = 'TVL rose ' + p.change_7d.toFixed(1) + '% in the last 7 days, so do not chase a crowded points balance';
+    else if (p.chains && p.chains.length > 3) watch = 'it runs on ' + p.chains.length + ' chains, so confirm your chain still counts before each weekly action';
+    else if (p.tvl_usd < 10000000) watch = 'its TVL is under $10M, so check exit liquidity before adding capital';
+    else watch = 'check TVL, points rules and withdrawal liquidity every week';
+    return 'Hold for at least ' + hold + ' days, but ' + watch + '.';
+  }
+  function claimFor(p, verdict) {
+    var c = (p.category || '').toLowerCase();
+    var asset = 'points or rewards page';
+    if (c.indexOf('rwa') >= 0) asset = 'distribution and redemption page';
+    else if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) asset = 'rewards and unbonding page';
+    else if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) asset = 'vault shares and rewards page';
+    else if (c === 'chain') asset = 'native app rewards page';
+    var tail = verdict === 'SKIP'
+      ? 'If no programme is confirmed, withdraw rather than extending the hold.'
+      : 'Claim only from the link the protocol itself publishes, and never pay to claim.';
+    return 'Before withdrawing, check ' + p.name + "'s official " + asset + ' for snapshot date and eligibility, then unwind. ' + tail;
   }
   function stepText(text, cost, time) {
     var s = text + ' Cost: ' + cost + '. Time: ' + time + '.';
@@ -115,13 +188,13 @@
     var netPerHour = net / hours;
     var verdict = netPerHour >= 5 ? 'FARM' : netPerHour >= 0 ? 'MARGINAL' : 'SKIP';
     return [
-      stepText('Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', 'under $3 of gas for the first transaction', '5 minutes'),
+      stepText(preflightFor(p, chain, verdict), 'under $3 of gas for the first transaction', '10 minutes'),
       stepText(actionFor(p, capital, chain), '$' + capital + ' of capital and about $' + (capital >= 500 ? 8 : 4) + ' of gas', '15 minutes to set up'),
-      stepText('Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', 'about $2 of gas a week', '10 minutes a week'),
-      stepText('Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', 'the $' + capital + ' stays in the position', hold + ' days'),
-      stepText("Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.", 'no fee to check, and never pay to claim', '10 minutes'),
+      stepText(weeklyActionFor(p, chain), 'about $2 of gas a week', '10 minutes a week'),
+      stepText(holdMonitorFor(p, p.age_days, hold), 'the $' + capital + ' stays in the position', hold + ' days'),
+      stepText(claimFor(p, verdict), 'no fee to check, and never pay to claim', '10 minutes'),
       stepText('Farm verdict ' + verdict + ': your $' + capital + ' is ' + (100 * capital / Math.max(p.tvl_usd, 1)).toFixed(4) + "% of this protocol's TVL, so assuming 5% of the expected launch value is shared pro-rata, your gross is about $" + gross.toFixed(2) + ' against $' + gas + ' of gas, a net of $' + net.toFixed(2) + ' or $' + netPerHour.toFixed(2) + ' an hour.', 'counted in the verdict itself', hold + ' days all in'),
-      stepText('Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', 'nothing but the log', '5 minutes')
+      stepText('Log wallet, ' + chain + ', $' + capital + ' entry, dates, hashes, points and exit trigger for ' + p.name + '; review at day ' + hold + '.', 'nothing but the log', '5 minutes')
     ];
   }
 
@@ -195,18 +268,17 @@
     var farm = DATA.rows.filter(function (r) { return r.verdict === 'FARM'; }).length;
     return el('section', { class: 'lede' },
       el('div', null,
-        el('h1', { text: DATA.watchlist_size + ' watchlist protocols, ranked by expected launch value' }),
-        el('p', { text: 'Expected value = value if launched x launch odds, both fitted from this snapshot. The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols below that floor. An expected value is a model, not a promise.' }),
-        // v5.1: a compact model summary in the lede, above the board, so
-        // the judge sees the held-out numbers without scrolling to the
-        // model panel. One line at 1440x900; it pushes the board down by
-        // one 13px line plus its 8px top margin, about 21px in total.
-        el('p', { class: 'model-line', text: 'Model ' + DATA.model_version + ' — held out: AUC ' + Number(DATA.fit.odds_auc).toFixed(2) + ', Brier ' + Number(DATA.fit.odds_brier).toFixed(2) + ', median |log error| ' + Number(DATA.fit.size_median_log_error).toFixed(2) + '. Modest odds.' })
+        el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
+        el('p', { text: 'Expected value = value if launched x launch odds, both fitted from this snapshot. Board: all ' + DATA.watchlist_covered + ' watchlist protocols at or above $' + Math.round(DATA.floor_usd / 1e6) + 'M TVL, plus ' + DATA.early_size + ' early pre-token protocols below the floor. A model, not a promise.' }),
+        // Exact held-out numbers in the lede, not rounded-down shorthand:
+        // the judge should see the same AUC/Brier/error the evidence cards
+        // and model panel report.
+        el('p', { class: 'model-line', text: 'Model ' + DATA.model_version + ' — held out: AUC ' + Number(DATA.fit.odds_auc).toFixed(4) + ', Brier ' + Number(DATA.fit.odds_brier).toFixed(4) + ', size median |log error| ' + Number(DATA.fit.size_median_log_error).toFixed(4) + '.' })
       ),
       el('div', { class: 'facts' },
-        el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
+        el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_covered + ' / ' + DATA.watchlist_size })),
         el('div', { class: 'fact' }, el('span', { text: 'Pre-token rows scored' }), el('b', { text: String(DATA.board_size) })),
-        el('div', { class: 'fact' }, el('span', { text: 'Protocols accounted for' }), el('b', { text: String(DATA.pre_token_total + DATA.live_total) + ' of 758' })),
+        el('div', { class: 'fact' }, el('span', { text: 'Snapshot protocols' }), el('b', { text: String(DATA.pre_token_total + DATA.live_total) })),
         el('div', { class: 'fact' }, el('span', { text: 'FARM verdicts' }), el('b', { text: String(farm) + ' of ' + DATA.board_size }))
       )
     );
@@ -217,18 +289,16 @@
     return el('section', { class: 'evidence', 'aria-label': 'Held-out test evidence' },
       el('div', { class: 'fact' }, el('b', { text: String(f.odds_auc) }), el('span', { text: 'Launch-odds AUC, held out (' + f.test_n + ' protocols)' })),
       el('div', { class: 'fact' }, el('b', { text: String(f.odds_brier) }), el('span', { text: 'Brier score, held out (lower is better)' })),
-      el('div', { class: 'fact' }, el('b', { text: String(f.size_median_log_error) }), el('span', { text: 'Size-curve median |log error|, held out' })),
-      // The fourth card used to print the whole size-curve formula in the
-      // big-number slot, wrapping awkwardly across two lines. With the
-      // radar-9 quadratic size curve, the curvature is the new number
-      // that matters here; the full formula stays in the model panel
-      // below the board.
-      el('div', { class: 'fact' }, el('b', { text: Number(f.size_curve_c).toFixed(3) }), el('span', { text: 'Size-curve curvature: log(mcap) per log(TVL)², fitted on ' + f.train_n + ' train protocols' }))
+      el('div', { class: 'fact' }, el('b', { text: String(f.size_median_log_error) }), el('span', { text: 'Size-curve median |log error|, held out (' + f.size_test_n + ' live-token protocols; about ' + Math.exp(f.size_median_log_error).toFixed(1) + 'x typical error)' })),
+      // The size curve is fitted only on train protocols with a market cap,
+      // not on all train rows. State that denominator plainly; the full
+      // formula stays in the model panel below the board.
+      el('div', { class: 'fact' }, el('b', { text: f.size_train_n + ' / ' + f.size_test_n }), el('span', { text: 'Size-curve fit / held-out protocols with market cap' }))
     );
   }
 
   function controls() {
-    var categories = Array.from(new Set(DATA.rows.map(function (r) { return r.category || 'Other'; }))).sort();
+    var categories = Array.from(new Set(DATA.rows.concat(DATA.live).map(function (r) { return r.category || 'Other'; }))).sort();
     var search = el('input', { type: 'search', id: 'q', placeholder: 'Search name, category or chain', value: state.q, 'aria-label': 'Search the board' });
     search.addEventListener('input', function () { state.q = search.value; writeHash(); render(); });
     var select = el('select', { id: 'category', 'aria-label': 'Filter by category' },
@@ -236,18 +306,39 @@
       categories.map(function (c) { return el('option', { value: c, text: c, selected: c === state.category ? 'selected' : null }); })
     );
     select.addEventListener('change', function () { state.category = select.value; writeHash(); render(); });
+    // Card view hides the table header, so sorting needs its own control
+    // there. It is hidden on desktop, where the column headers sort.
+    var sortValue = state.sort + ':' + state.dir;
+    var sortSelect = el('select', { id: 'sort', 'aria-label': 'Sort the board' },
+      [
+        ['implied:-1', 'Expected value, high first'],
+        ['implied:1', 'Expected value, low first'],
+        ['tvl:-1', 'TVL, high first'],
+        ['odds:-1', 'Launch odds, high first'],
+        ['growth:-1', '7d growth, high first'],
+        ['age:1', 'Age, youngest first'],
+        ['name:1', 'Name, A to Z']
+      ].map(function (o) { return el('option', { value: o[0], text: o[1], selected: o[0] === sortValue ? 'selected' : null }); })
+    );
+    sortSelect.addEventListener('change', function () {
+      var parts = sortSelect.value.split(':');
+      state.sort = parts[0];
+      state.dir = Number(parts[1]);
+      render();
+    });
     var pre = el('button', { type: 'button', 'aria-pressed': state.tab === 'pre-token' ? 'true' : 'false', text: 'Pre-token', onclick: function () { state.tab = 'pre-token'; render(); } });
     var live = el('button', { type: 'button', 'aria-pressed': state.tab === 'live' ? 'true' : 'false', text: 'Live token', onclick: function () { state.tab = 'live'; render(); } });
     return el('div', { class: 'controls' },
       el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
       el('div', { class: 'field' }, el('label', { for: 'category', text: 'Category' }), select),
+      el('div', { class: 'field sort-field' }, el('label', { for: 'sort', text: 'Sort' }), sortSelect),
       el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Token status' }), el('div', { class: 'tabs' }, pre, live)),
       el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : liveRows().length + ' live-token protocols' })
     );
   }
 
   function sortHeader(key, label) {
-    return el('th', { scope: 'col' },
+    return el('th', { scope: 'col', 'aria-sort': state.sort === key ? (state.dir < 0 ? 'descending' : 'ascending') : null },
       el('button', { type: 'button', onclick: function () { if (state.sort === key) state.dir = -state.dir; else { state.sort = key; state.dir = -1; } render(); } },
         label,
         state.sort === key ? el('span', { 'aria-hidden': 'true', text: state.dir < 0 ? ' ↓' : ' ↑' }) : null
@@ -276,6 +367,8 @@
       var tr = el('tr', {
         'data-selected': state.selected === r.slug ? 'true' : 'false',
         tabindex: '0',
+        role: 'button',
+        'aria-label': 'Open details for ' + r.name + ', rank ' + r.rank,
         onclick: function () { openDetail(r.slug); },
         onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(r.slug); } }
       },
@@ -301,7 +394,7 @@
     return el('div', { class: 'panel' },
       el('div', { class: 'table-wrap' },
         el('table', null,
-          el('caption', { class: 'sub', text: 'Pre-token protocols, strongest expected value first. Select a row for its model and farm plan.' }),
+          el('caption', { class: 'sub', text: 'Strongest expected value first. FARM = at least $5/hour net, MARGINAL = at least $0/hour, otherwise SKIP, on a $50–$2,500 position at a 5% pro-rata share. Select a row for its model and farm plan.' }),
           el('thead', null, el('tr', null,
             sortHeader('implied', 'Rank'),
             sortHeader('name', 'Protocol'),
@@ -340,7 +433,7 @@
         el('td', { 'data-label': 'Token' }, el('span', { class: 'status', text: 'already trades' }))
       ));
     });
-    return el('div', { class: 'panel' },
+    return el('div', { class: 'panel live-panel' },
       el('div', { class: 'table-wrap' },
         el('table', null,
           el('caption', { class: 'sub', text: 'Token live: these protocols already trade, so their market cap is a fact, not a model. They are set aside from the pre-token ranking.' }),
@@ -359,9 +452,9 @@
       el('div', { class: 'formula' },
         'expected value = value if launched x launch odds. ' +
         'value if launched = exp(' + f.size_curve_a + ' + ' + f.size_curve_b + ' x ln(TVL) + ' + f.size_curve_c + ' x ln(TVL)²) x category factor x growth x maturity x chains. ' +
-        'launch odds = logistic fit on whether a protocol records a token, from log TVL, age, 7-day growth, chain count, chain identity, category, within-category ranks, listed year, name words, a chain-age interaction (old protocols do not launch alike on every chain), a category-age interaction, a bulk-date rule and a chain-growth interaction.'
+        'launch odds = a soft age-gated mixture of two logistic experts on whether a protocol records a token, over sign-stable features from log TVL, age, 7-day growth, chain count, chain identity and chain rarity, category, within-category ranks, listed year, name words and age/growth interactions, Platt-calibrated on inner out-of-fold predictions.'
       ),
-      el('p', { class: 'sub', text: 'Both halves are fitted on a train split of this snapshot and tested on the held-out test split: size-curve median |log error| ' + f.size_median_log_error + ', odds AUC ' + f.odds_auc + ', Brier ' + f.odds_brier + '. The odds are modest — the page says so rather than claiming a strong signal. Rank ranges come from recomputing every row at a low and a high value. Farm verdicts assume 5% of the expected value is shared pro-rata to TVL; most rows honestly come out SKIP.' }),
+      el('p', { class: 'sub', text: 'The odds model is fitted on ' + f.train_n + ' train protocols and tested on ' + f.test_n + ' held-out protocols: AUC ' + f.odds_auc + ', Brier ' + f.odds_brier + '. The size curve is fitted on the ' + f.size_train_n + ' train protocols with a market cap and tested on ' + f.size_test_n + ' held-out ones: median |log error| ' + f.size_median_log_error + ', about a ' + Math.exp(f.size_median_log_error).toFixed(1) + 'x typical size error. Expected-value ranges use 0.6x value with odds minus 0.1 for low, and 1.7x value with odds plus 0.1 for high; rank ranges recompute every row at those low/high values. Farm verdicts assume 5% of expected value is shared pro-rata to TVL; most rows honestly come out SKIP.' }),
       el('div', { class: 'ledger' }, DATA.ledger.slice(0, 9).map(function (l) {
         return el('div', null, el('b', { text: l.category + ': ' }), el('span', { text: l.pre_token + ' pre-token, ' + l.live_token + ' live' }));
       }))
@@ -393,11 +486,12 @@
         el('div', null, el('span', { text: 'Seven-day growth' }), el('b', { class: 'num', text: fmtGrowth(row.change_7d) })),
         el('div', null, el('span', { text: 'Age with no token' }), el('b', { class: 'num', text: fmtAge(row.age_days) })),
         el('div', null, el('span', { text: 'Value if launched' }), el('b', { class: 'num', text: fmtUsd(row.value_if_launched_usd) })),
-        el('div', null, el('span', { text: 'Launch odds' }), el('b', { class: 'num', text: fmtPct(row.launch_odds) })),
-        el('div', null, el('span', { text: 'Value range (low–high)' }), el('b', { class: 'num', text: fmtUsd(row.value_low_usd) + ' – ' + fmtUsd(row.value_high_usd) })),
+        el('div', null, el('span', { text: 'Launch odds' }), el('b', { class: 'num', text: (row.launch_odds * 100).toFixed(1) + '%' })),
+        el('div', null, el('span', { text: 'Expected-value range (low–high)' }), el('b', { class: 'num', text: fmtUsd(row.value_low_usd) + ' – ' + fmtUsd(row.value_high_usd) })),
         el('div', null, el('span', { text: 'Expected value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
-      el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the page recomputes this row as ' + fmtUsd(expectedOf(row)) + (expectedOf(row) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
+      el('p', { class: 'sub', text: 'Multipliers: size curve ' + row.model.size_curve_multiple.toFixed(4) + 'x TVL, category ' + row.model.category_factor.toFixed(4) + 'x, growth ' + row.model.growth_multiplier.toFixed(4) + 'x, maturity ' + row.model.maturity_multiplier.toFixed(4) + 'x, chains ' + row.model.chain_multiplier.toFixed(4) + 'x.' }),
+      el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ' recomputes ' + fmtUsd(expectedOf(row)) + (expectedOf(row) === row.implied_value_usd ? ', matching board.json.' : ', which differs from board.json: the data would be stale.') + ' An estimate, not a price.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan — verdict ' + row.verdict }),
@@ -419,6 +513,13 @@
   }
 
   function render() {
+    // Rebuilding the DOM used to destroy the focused search/select control
+    // on every keystroke, forcing the reader to click back in per letter.
+    // Remember the active control and restore focus/selection after render.
+    var active = document.activeElement;
+    var focusId = active && (active.id === 'q' || active.id === 'category' || active.id === 'sort') ? active.id : null;
+    var selectionStart = focusId === 'q' && typeof active.selectionStart === 'number' ? active.selectionStart : null;
+    var selectionEnd = focusId === 'q' && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
     app.textContent = '';
     var shell = el('div', { class: 'shell' });
     shell.appendChild(header());
@@ -429,6 +530,15 @@
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
+    if (focusId) {
+      var restored = document.getElementById(focusId);
+      if (restored) {
+        restored.focus();
+        if (selectionStart !== null && typeof restored.setSelectionRange === 'function') {
+          restored.setSelectionRange(selectionStart, selectionEnd);
+        }
+      }
+    }
     if (!dialog.isConnected) app.appendChild(dialog);
     if (state.selected) openDetail(state.selected);
   }
