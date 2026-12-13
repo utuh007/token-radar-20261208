@@ -1,4 +1,4 @@
-/* Token Radar radar-4 theme: one dark-ink palette, one accent, hairlines and type steps. */
+/* Token Radar radar-11 theme: one dark-ink palette, one accent, hairlines and type steps. */
 :root {
   --canvas: #0e1512;
   --surface: #16211c;
@@ -26,7 +26,7 @@
 html { color-scheme: dark; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font: 400 15px/1.5 var(--font-body); }
 h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
-h1 { font-size: 30px; line-height: 1.15; font-weight: 650; }
+h1 { font-size: 28px; line-height: 1.15; font-weight: 650; }
 h2 { font-size: 19px; line-height: 1.25; font-weight: 600; }
 h3 { font-size: 15px; line-height: 1.3; font-weight: 600; }
 p { margin: 0; }
@@ -35,14 +35,14 @@ button { cursor: pointer; }
 .skip { position: absolute; left: -9999px; top: 0; padding: var(--step-2) var(--step-4); background: var(--surface); border: 1px solid var(--border); z-index: 20; }
 .skip:focus { left: var(--step-4); top: var(--step-4); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.shell { max-width: 1320px; margin: 0 auto; padding: var(--step-5) var(--step-6) var(--step-7); }
-.top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--step-5); padding-bottom: var(--step-4); border-bottom: 1px solid var(--border); }
+.shell { max-width: 1320px; margin: 0 auto; padding: var(--step-4) var(--step-6) var(--step-6); }
+.top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--step-5); padding-bottom: var(--step-3); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: var(--step-3); }
 .mark { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); flex: none; }
 .brand-name { font-family: var(--font-num); font-size: 13px; color: var(--muted); }
 .top-meta { display: flex; flex-wrap: wrap; gap: var(--step-3); justify-content: flex-end; color: var(--muted); font-size: 13px; }
 .top-meta span { white-space: nowrap; }
-.lede { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr); gap: var(--step-6); padding: var(--step-6) 0 var(--step-5); }
+.lede { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr); gap: var(--step-5); padding: var(--step-5) 0 var(--step-4); }
 .lede p { color: var(--muted); max-width: 62ch; margin-top: var(--step-2); }
 /* v5.1: compact model summary, one line in the lede above the board. It
    pushes the board down by one 13px line plus its 8px top margin (~21px),
@@ -55,11 +55,11 @@ button { cursor: pointer; }
 .fact { display: flex; align-items: baseline; justify-content: space-between; gap: var(--step-3); }
 .fact b { font-family: var(--font-num); font-size: 15px; font-weight: 500; }
 .fact span { color: var(--muted); font-size: 13px; }
-.evidence { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--step-3); padding: var(--step-4) 0; border-top: 1px solid var(--border); }
-.evidence .fact { display: grid; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--step-3); background: var(--surface); }
+.evidence { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--step-3); padding: var(--step-3) 0; border-top: 1px solid var(--border); }
+.evidence .fact { display: grid; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); padding: 10px var(--step-3); background: var(--surface); }
 .evidence .fact b { font-size: 19px; }
 .evidence .fact span { font-size: 12px; line-height: 1.35; text-wrap: balance; }
-.controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--step-3); padding: var(--step-4) 0; border-top: 1px solid var(--border); }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--step-3); padding: var(--step-3) 0; border-top: 1px solid var(--border); }
 .field { display: grid; gap: var(--step-1); }
 .field label { color: var(--muted); font-size: 12px; }
 .field input, .field select { min-height: 36px; padding: 0 var(--step-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); min-width: 180px; }
@@ -67,20 +67,22 @@ button { cursor: pointer; }
 .tabs { display: flex; gap: var(--step-1); padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); flex: none; }
 .tabs button { min-height: 30px; padding: 0 var(--step-3); border: 0; border-radius: 6px; background: transparent; color: var(--muted); white-space: nowrap; }
 .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.sort-field { display: none; }
 .count { margin-left: auto; color: var(--muted); font-size: 13px; align-self: center; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); overflow: hidden; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th, td { padding: var(--step-3); border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+th, td { padding: 10px var(--step-3); border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 th { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
 th button { display: inline-flex; align-items: center; gap: var(--step-1); border: 0; background: none; padding: 4px 2px; min-height: 24px; color: inherit; font: inherit; }
 /* A table caption used to centre itself above the header, reading as a
    stray centred line. It now aligns with the columns it describes. */
-table caption { text-align: left; caption-side: top; padding: var(--step-3) var(--step-3) 0; }
+table caption { text-align: left; caption-side: top; padding: 10px var(--step-3) 2px; line-height: 1.4; }
 th button:hover { color: var(--ink); }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--surface-2); }
 tbody tr[data-selected="true"] { background: var(--surface-2); }
+.live-panel tbody tr { cursor: default; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .name { display: grid; gap: 2px; }
 .name b { font-weight: 600; }
@@ -110,12 +112,12 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
 .detail-head { display: flex; align-items: start; justify-content: space-between; gap: var(--step-4); }
 .close { flex: none; min-height: 32px; padding: 0 var(--step-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .detail h2 { margin-top: var(--step-1); }
-.detail-section { margin-top: var(--step-4); padding-top: var(--step-3); border-top: 1px solid var(--border); }
+.detail-section { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 .detail-section h3 { margin-bottom: var(--step-1); }
-.equation { display: grid; gap: var(--step-1); font-family: var(--font-num); font-size: 13px; }
+.equation { display: grid; gap: 2px; font-family: var(--font-num); font-size: 12.5px; }
 .equation div { display: flex; justify-content: space-between; gap: var(--step-3); }
 .equation span { color: var(--muted); }
-.steps { margin: 0; padding-left: var(--step-5); display: grid; gap: var(--step-2); font-size: 14px; line-height: 1.45; }
+.steps { margin: 0; padding-left: var(--step-5); display: grid; gap: 5px; font-size: 13px; line-height: 1.38; overflow-wrap: anywhere; }
 .steps li { padding-left: var(--step-1); }
 .steps b { display: inline; font-weight: 500; }
 .cost { color: var(--muted); font-size: 12px; font-family: var(--font-num); }
@@ -141,6 +143,7 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
      to two rows so the search field keeps a usable width and the tab
      buttons never split across two lines. */
   .controls { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .sort-field { display: grid; }
   .count { grid-column: 1 / -1; justify-self: end; }
   .field { flex: 1 1 180px; }
   .field input, .field select { min-width: 0; width: 100%; }
@@ -166,4 +169,16 @@ tbody tr[data-selected="true"] { background: var(--surface-2); }
   .panel tbody td::before { content: attr(data-label); color: var(--muted); font-size: 12px; flex: none; }
   .panel tbody td .name { text-align: right; }
   .panel tbody td .implied { justify-content: flex-end; }
+}
+
+/* v17: keep the exact-metrics line and the 8-column table inside the
+   viewport in the laptop band, where the two-column lede is narrower. */
+@media (max-width: 1250px) {
+  .model-line { white-space: normal; }
+}
+@media (min-width: 901px) and (max-width: 1200px) {
+  .shell { padding-left: var(--step-5); padding-right: var(--step-5); }
+  .lede { gap: var(--step-4); }
+  th, td { padding: 8px; }
+  .bar { width: 70px; }
 }
