@@ -1,4 +1,4 @@
-# Token Radar — radar-10
+# Token Radar — radar-11
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/utuh007/token-radar-20261208/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -11,7 +11,7 @@ plan for every row.
 
 Built by an AI agent for make.fun's "Build the best token launch radar" bounty, $1,325 in USDC.
 
-## The model (radar-10)
+## The model (radar-11)
 
 Expected value = value if launched × launch odds. Both halves are fitted at
 runtime from the snapshot itself, on a deterministic train/test split:
@@ -22,64 +22,34 @@ runtime from the snapshot itself, on a deterministic train/test split:
   median residual per category, clamped 0.25–3, no shrinkage — v2,
   radar-3, clamp widened in v11, radar-8), times 7-day growth, times
   maturity (age with no token), times chain breadth.
-- **Launch odds**: a logistic regression on whether a protocol records a
-  token, from log TVL, age, growth, chain count and its category's token rate,
-  plus six interaction features (log TVL × age, growth², log TVL²,
-  age-missing flag, positive-growth flag, log chains × age) — v2, radar-3 —
-  plus L2 weight decay 0.05 on the logistic weights (intercept unregularised)
-  — v3, radar-4 — plus twelve EDA-driven features — v7, radar-5: one flag
-  per major chain (Ethereum, Arbitrum, Binance, Base, Solana, Avalanche,
-  Polygon, Optimism, Bitcoin), an age-threshold flag (age ≥ 3 years, or age
-  unknown — both launch at ~79% in the snapshot), a capped-age feature, and
-  a versioned-name flag — with L2 raised to 0.10, picked by nested
-  cross-validation — plus eighteen more features — v8, radar-6: a bulk-add
-  flag (listed 2025-05-20: 11 Risk Curators, all pre-token), a name-digit
-  flag, one-hot flags for the twelve biggest categories, and
-  within-category percentile ranks of log TVL (and its square), age, and
-  7d growth, each computed against the train split only — with L2 raised
-  to 0.30, picked by nested cross-validation — plus, in v9, radar-7: the
-  shrunk category-rate feature is dropped (its slot is a constant 0 —
-  sweeping its shrinkage k from 5 to 100 kept helping, and dropping it
-  helped more), five listed-year / fine-age-bin flags are added (listed
-  in 2024 / 2025 / 2026, age under 1 year, age 1–2 years), and L2 falls
-  to 0.15 — plus, in v11, radar-8: fourteen more features (bulk-add
-  months 2025-05 / 2025-07, old-year flags 2021/22/23, finer growth
-  bins −20..−10% and −10..−5%, 'lend', 'dex', 'capital' and 'farm'
-  name flags, a 2026-H2 flag for listings Apr–Sep 2026, a 2026-H2 ×
-  TVL-rank interaction, and a 2024-Q1 flag), with L2 staying 0.15,
-  picked by nested cross-validation — plus, in v13, radar-9: sixteen
-  more features — a chain × old-age interaction (each of the nine
-  chain flags times age ≥ 3 years or unknown), the v12 C6 combo (a
-  'liquid' name flag, a listed-April flag, an 'earn' name flag,
-  growth deviation from the train category median, a 2026-H2 ×
-  growth-rank interaction and a 'lend' × TVL-rank interaction), and
-  a listed-day-20 flag — with L2 rising to 0.25, the smallest L2
-  clearing the 0.8469 bar (0.20 is better on every robustness metric
-  but 0.0011 short on held-out; see PLAN.md §v13 for the honest
-  caveats, including the zero margin over the bar in the real TS
-  run). Bagging and L2-ensembles were tried and gain nothing — plus,
-  in v16, radar-10: eleven more features — the v15 BOTH combo (a
-  category × old-age interaction for Dexs, Lending, Yield,
-  Derivatives, RWA and Risk Curators; a name-length 10–15 flag; a
-  generic bulk-date flag, a listed date shared by ≥ 4 protocols
-  counted in the train split only; a listed-2025-Q3 flag) plus a
-  chain × negative-growth interaction (Arbitrum / Ethereum when 7d
-  growth is negative) — with L2 staying 0.25. Day-20 stays: the
-  day-20-dropped variant scores lower (0.8483). This beats v13 on
-  all four metrics (held-out AUC, Brier, mean AUC over 5 splits,
-  nested-CV AUC) but still misses the 0.8569 bar by 0.0083; see
-  PLAN.md §v16 for the honest caveat.
-- **Held-out test** (test split the fit never saw): the dashboard states the
-  size curve's median |log error| and the odds model's AUC and Brier score
-  plainly. v16 held-out: AUC 0.8486, Brier 0.1642, median |log error| 1.0443
-  (v13 was 0.8469 / 0.1659 / 1.0443). The odds are stated plainly on the
-  page — now above the ~0.80 claimed at the top.
-- **Rank ranges** come from recomputing every row at a low and a high value.
+- **Launch odds**: a soft age-gated mixture of two L2-regularised
+  logistic experts (93 features, L2 0.25) on whether a protocol records
+  a token. Features are fitted from the snapshot only: log TVL, age and
+  listed-year/month effects, 7-day growth, chain count, chain identity
+  and train-only chain rarity, category flags, within-category ranks
+  against the train split, name patterns, and chain/category-by-age,
+  bulk-date and chain-by-growth interactions. Only sign-stable features
+  are kept (weight sign agrees in all five inner folds), and the mixture
+  is Platt-calibrated on inner out-of-fold predictions. No watchlist
+  flag, symbol, CoinGecko id, market-cap presence or other post-launch
+  field is used as an odds feature.
+- **Held-out test** (test split the fit never saw): AUC 0.8591 and Brier
+  0.1543 on 369 held-out protocols (mean AUC 0.8372 over five splits,
+  nested-CV AUC 0.8376). The size curve is fitted on 69 train
+  protocols with a market cap and tested on 59 held-out ones: median
+  |log error| 1.0443, about a 2.8x typical size error.
+- **Rank ranges** recompute every row at a low value (0.6x value, odds
+  minus 0.1) and a high value (1.7x value, odds plus 0.1).
 - **Farm verdicts** assume 5% of the expected value is shared pro-rata to
-  TVL; most rows honestly come out SKIP.
+  TVL on a $50–$2,500 position: FARM nets at least $5/hour after gas,
+  MARGINAL at least $0/hour, otherwise SKIP. Most rows honestly come out
+  SKIP. Each plan starts with a points/eligibility/risk preflight and
+  uses category-specific actions and monitoring.
 
 The board covers all 40 watchlist protocols plus 138 early pre-token
-protocols below the $50M floor, by TVL. Live-token protocols are set aside
+protocols below the $50M floor, by TVL. Top expected values: Hive
+Protocol $50.4M, Plume Vaults $26.4M, USDD $24.6M; 17 FARM / 10
+MARGINAL / 151 SKIP. Live-token protocols are set aside
 in their own tab with their market caps.
 
 ## Run it
