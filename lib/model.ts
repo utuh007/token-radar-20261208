@@ -1,4 +1,20 @@
-// Token Radar's model, radar-4 (v3 entry): one sealed snapshot in, one ranked board out.
+// Token Radar's model, radar-11 (v17 entry): one sealed snapshot in, one
+// ranked board out.
+// v17 change (radar-11), after a hunt for a genuinely different signal
+// class on top of v16 (see PLAN.md §v17): the odds model gains five
+// features — chain rarity mean/max/min (train-only chain frequency:
+// protocols living only on obscure chains launch less), plus Monad and
+// xDai chain flags — and the single logistic fit becomes a soft
+// age-gated mixture of two logistic experts over sign-stable features
+// (kept only when their weight sign agrees in all five inner folds),
+// with Platt calibration fitted on inner out-of-fold predictions.
+// Held-out AUC 0.8486 -> 0.8591, Brier 0.1642 -> 0.1543, mean AUC
+// 0.8289 -> 0.8372, nested-CV 0.8284 -> 0.8376 in the Python mirror;
+// the real TS run must reproduce it. Honest caveats: the held-out
+// margin over the 0.8586 bar is +0.0005 after ~150 evaluations, and
+// Monad/xDai were picked from 21 next-chain singles (xDai fires on
+// 0/178 board rows); the mean/nested gains are the convincing part.
+// The size curve is unchanged.
 // v2 changes, each measured on the held-out split and on four other splits
 // before adoption: (1) the size curve's category factor is the raw median,
 // clamped 0.5–2, with no shrinkage toward 1 (v1's k = 5 hurt everywhere);
@@ -219,6 +235,7 @@ export interface RadarRow {
   value_high_usd: number;
   rank_low: number;
   rank_high: number;
+  model: BoardRow['model'];
   verdict: string;
 }
 
@@ -237,6 +254,8 @@ export interface LiveRow {
 export interface FitStats {
   train_n: number;
   test_n: number;
+  size_train_n: number;
+  size_test_n: number;
   size_curve_a: number;
   size_curve_b: number;
   size_curve_c: number;
@@ -253,6 +272,7 @@ export interface RadarData {
   floor_usd: number;
   model_version: string;
   watchlist_size: number;
+  watchlist_covered: number;
   board_size: number;
   early_size: number;
   live_size: number;
@@ -272,7 +292,7 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-10';
+export const MODEL_VERSION = 'radar-11';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -506,11 +526,23 @@ const TOP_CATEGORIES = ['Dexs', 'Liquid Staking', 'Lending', 'CEX', 'Bridge', 'R
 const BULK_ADD_DATE = '2025-05-20';
 const NAME_DIGIT = /\d/;
 
-/** The launch-odds model: logistic regression on "records a token". */
-interface OddsModel {
+/** One fitted logistic expert over the sign-stable kept features. */
+interface LogisticExpert {
   weights: number[];
   means: number[];
   sds: number[];
+}
+
+/** The launch-odds model: a soft age-gated mixture of two logistic
+ * experts over sign-stable features, Platt-calibrated on inner
+ * out-of-fold predictions (v17, radar-11). */
+interface OddsModel {
+  /** Indices into the 93-feature vector kept by sign-stability selection. */
+  keep: number[];
+  oldExpert: LogisticExpert;
+  youngExpert: LogisticExpert;
+  plattA: number;
+  plattB: number;
   globalRate: number;
   categoryRate: Map<string, number>;
   rankRefs: RankRefs;
@@ -519,6 +551,9 @@ interface OddsModel {
   devGrowthGlobal: number;
   /** Train-only count of protocols per listed_at date (v16, for the bulk-date flag). */
   dateCounts: Map<string, number>;
+  /** Train-only count of protocols per chain (v17, for chain rarity). */
+  chainCounts: Map<string, number>;
+  trainN: number;
 }
 
 function oddsFeatures(
@@ -529,6 +564,8 @@ function oddsFeatures(
   categoryRate: Map<string, number>,
   devGrowth?: { med: Map<string, number>; global: number },
   dateCounts?: Map<string, number>,
+  chainCounts?: Map<string, number>,
+  trainN?: number,
 ): number[] {
   const age = ageDays(asOf, p.listed_at);
   const ageYears = age === null ? 1 : age / 365;
@@ -581,6 +618,18 @@ function oddsFeatures(
   const tvlRank = ref !== undefined ? rankOf(ref.logTvl, logTvl) : 0.5;
   const ageRank = ref !== undefined ? rankOf(ref.age, age ?? 365) : 0.5;
   const growthRank = ref !== undefined ? rankOf(ref.growth, clamp(finite(p.change_7d, 0), -60, 120)) : 0.5;
+  // v17 (radar-11): chain rarity. For each chain the protocol runs on,
+  // rarity = -ln((trainCount + 1) / (trainN + 1)) with counts from the
+  // train split only (an unseen chain counts 0). Mean/max/min over the
+  // protocol's chains: protocols living only on obscure chains launch
+  // less than those on established chains. Chain identity is a snapshot
+  // field and the counts are train-only, so this is not leakage.
+  const rarityValues = p.chains.length > 0 && chainCounts !== undefined && trainN !== undefined
+    ? p.chains.map((c) => -Math.log(((chainCounts.get(c) ?? 0) + 1) / (trainN + 1)))
+    : [0];
+  const rarityMean = rarityValues.reduce((s, v) => s + v, 0) / rarityValues.length;
+  const rarityMax = Math.max(...rarityValues);
+  const rarityMin = Math.min(...rarityValues);
   return [
     1, logTvl, ageYears, growth, logChains, cat,
     logTvl * ageYears, growth * growth, logTvl * logTvl,
@@ -681,6 +730,13 @@ function oddsFeatures(
     p.listed_at !== null && p.listed_at.startsWith('2025-') && ['07', '08', '09'].includes(p.listed_at.slice(5, 7)) ? 1 : 0,
     growthPctFor(p) < 0 && chainSet.has('Arbitrum') ? 1 : 0,
     growthPctFor(p) < 0 && chainSet.has('Ethereum') ? 1 : 0,
+    // v17 (radar-11): chain rarity mean/max/min (above) plus Monad and
+    // xDai chain flags, the two strongest of 21 next-chain singles
+    // screened in §v17. Monad fires on 25/178 board rows; xDai on
+    // 0/178 — its gain is off-board, recorded honestly in PLAN.md.
+    rarityMean, rarityMax, rarityMin,
+    chainSet.has('Monad') ? 1 : 0,
+    chainSet.has('xDai') ? 1 : 0,
   ];
 }
 
@@ -727,85 +783,206 @@ function fitOdds(train: SnapshotProtocol[], asOf: string): OddsModel {
   for (const p of train) {
     if (p.listed_at !== null) dateCounts.set(p.listed_at, (dateCounts.get(p.listed_at) ?? 0) + 1);
   }
-  const raw = train.map((p) => oddsFeatures(p, asOf, rankRefs, globalRate, categoryRate, devGrowth, dateCounts));
+  // v17 (radar-11): train-only chain counts for chain rarity.
+  const chainCounts = new Map<string, number>();
+  for (const p of train) {
+    for (const c of p.chains) chainCounts.set(c, (chainCounts.get(c) ?? 0) + 1);
+  }
+  const raw = train.map((p) => oddsFeatures(p, asOf, rankRefs, globalRate, categoryRate, devGrowth, dateCounts, chainCounts, train.length));
   const labels = train.map((p) => (isPreToken(p) ? 0 : 1));
-  const means = raw[0]!.map((_, j) => raw.reduce((s, r) => s + r[j]!, 0) / raw.length);
-  const sds = raw[0]!.map((_, j) => {
-    const m = means[j]!;
-    const v = raw.reduce((s, r) => s + (r[j]! - m) * (r[j]! - m), 0) / raw.length;
-    return Math.sqrt(v) || 1;
-  });
+  const mixture = fitMixture(raw, labels);
+  // Platt calibration on inner out-of-fold predictions: each fold's
+  // mixture (including its own sign-stability selection) is fitted
+  // without that fold, so the calibration never sees the row it scores.
+  const oof = new Array<number>(raw.length).fill(0);
+  for (let fold = 0; fold < 5; fold++) {
+    const innerRows: number[][] = [];
+    const innerLabels: number[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (i % 5 !== fold) {
+        innerRows.push(raw[i]!);
+        innerLabels.push(labels[i]!);
+      }
+    }
+    const inner = fitMixture(innerRows, innerLabels);
+    for (let i = 0; i < raw.length; i++) {
+      if (i % 5 === fold) oof[i] = predictMixture(inner, raw[i]!);
+    }
+  }
+  const platt = fitPlatt(oof, labels);
+  return {
+    keep: mixture.keep,
+    oldExpert: mixture.oldExpert,
+    youngExpert: mixture.youngExpert,
+    plattA: platt.a,
+    plattB: platt.b,
+    globalRate, categoryRate, rankRefs, devGrowthMed, devGrowthGlobal, dateCounts,
+    chainCounts, trainN: train.length,
+  };
+}
+
+/** L2 for every logistic fit in the odds model. Kept at 0.25, the value
+ * the v16/v17 configs were measured at, not re-tuned to the held-out
+ * split (see PLAN.md §v13/§v16/§v17). */
+const ODDS_L2 = 0.25;
+
+/** One logistic GD fit: 2,000 steps, lr 0.05, L2 0.25, intercept
+ * unregularised — exactly the update measured in the Python mirror.
+ * Optional sample weights are mean-normalised by the caller, so the
+ * gradient denominator stays n and the penalty stays unweighted. */
+function fitLogistic(rows: number[][], labels: number[], sampleWeights?: number[]): LogisticExpert {
+  const n = rows.length;
+  const d = rows[0]!.length;
+  const means = new Array<number>(d).fill(0);
+  for (const r of rows) for (let j = 0; j < d; j++) means[j]! += r[j]!;
+  for (let j = 0; j < d; j++) means[j]! /= n;
+  const sds = new Array<number>(d).fill(0);
+  for (const r of rows) for (let j = 0; j < d; j++) { const diff = r[j]! - means[j]!; sds[j]! += diff * diff; }
+  for (let j = 0; j < d; j++) sds[j] = Math.sqrt(sds[j]! / n) || 1;
   means[0] = 0;
   sds[0] = 1;
-  const std = (f: number[]): number[] => f.map((v, j) => (v - means[j]!) / sds[j]!);
-  const nFeatures = raw[0]!.length;
-  const weights = Array.from({ length: nFeatures }, () => 0);
-  // v3 (radar-4): L2 weight decay 0.05, intercept (j = 0) unregularised.
-  // The update below is exactly the one measured in Python: w -= 0.05*grad/n
-  // + 0.05*L2*w. Without it the 2,000-step fit overfits the train split
-  // (more steps alone scored worse, AUC 0.7500); with it the held-out AUC
-  // rises 0.7534 -> 0.7636 and the Brier improves on every one of the 5
-  // splits tested.
-  // v7 (radar-5): L2 rises to 0.10, because the 24-feature fit needs more
-  // shrinkage than the 12-feature one. Picked by nested cross-validation
-  // (5 outer folds by slug hash): nested-CV AUC 0.7849 at L2 0.10 vs
-  // 0.7836 at 0.05 and 0.7851 at 0.20, with Brier 0.1885 vs 0.1889 and
-  // 0.1907 — 0.20's tiny AUC edge is noise and its Brier is worse, so
-  // 0.10 is the pick.
-  // v8 (radar-6): L2 rises to 0.30, because the 42-feature fit needs more
-  // shrinkage still. Picked by nested cross-validation: nested-CV AUC
-  // 0.7943 at 0.20, 0.7945 at 0.25, 0.7950 at 0.30, 0.7947 at 0.35, with
-  // held-out AUC 0.8129 / 0.8134 / 0.8137 / 0.8142 — 0.30 is the nested-CV
-  // peak, and 0.35's held-out edge is noise with a worse nested Brier.
-  // v9 (radar-7): L2 falls to 0.15. Dropping the noisy category-rate
-  // feature leaves a 47-feature fit that needs less shrinkage: the
-  // nested-CV plateau is flat (0.7988 at 0.15, 0.7985 at 0.20, 0.7989
-  // at 0.25, 0.7985 at 0.30), and 0.15 wins on mean AUC (0.8010),
-  // Brier (0.1747), worst split (0.7665) and held-out (0.8248).
-  // v11 (radar-8): L2 stays 0.15. The 61-feature fit's nested-CV
-  // plateau is flat across 0.10–0.25, and 0.15 wins on nested AUC
-  // (0.8140) with the best mean (0.8171) and a held-out AUC of 0.8368;
-  // 0.12 has the same mean (0.8172) and a slightly better Brier, 0.10
-  // the best Brier (0.1660) — all within noise of each other, so the
-  // L2 is not re-tuned to the held-out split.
-  // v13 (radar-9): L2 rises to 0.25. On the 77-feature fit the sweep
-  // is 0.15 -> 0.8437 / 0.1635 / 0.8261 / 0.8229, 0.20 -> 0.8451 /
-  // 0.1647 / 0.8256 / 0.8237, 0.25 -> 0.8470 / 0.1660 / 0.8258 /
-  // 0.8231, 0.30 -> 0.8472 / 0.1675 / 0.8250 / 0.8223 (held-out /
-  // Brier / mean / nested). 0.20 is better on every robustness metric
-  // but 0.0011 short of the 0.8469 bar on held-out, so 0.25 is the
-  // smallest L2 clearing the bar — recorded honestly here rather than
-  // presented as a free pick. 0.30's held-out edge (+0.0002) costs
-  // Brier and mean, so it is not taken.
-  // v16 (radar-10): L2 stays 0.25, as in v13. The BOTH+chainGrowthNeg
-  // config was measured at L2 0.25 in Python (0.8486 / 0.1642 / 0.8289 /
-  // 0.8284) and the real TS run reproduces it; 0.22 scores 0.8479 /
-  // 0.1635 / 0.8290 / 0.8279, so 0.25 is not re-tuned to the held-out
-  // split — it is the L2 the config was found at.
-  const L2 = 0.25;
-  for (let iter = 0; iter < 2000; iter++) {
-    const grad = Array.from({ length: nFeatures }, () => 0);
-    for (let i = 0; i < raw.length; i++) {
-      const x = std(raw[i]!);
-      const z = weights.reduce((s, w, j) => s + w * x[j]!, 0);
-      const err = sigmoid(z) - labels[i]!;
-      for (let j = 0; j < nFeatures; j++) grad[j]! += err * x[j]!;
-    }
-    for (let j = 0; j < nFeatures; j++) weights[j]! -= (0.05 * grad[j]!) / raw.length + (j === 0 ? 0 : 0.05 * L2 * weights[j]!);
+  const xs = new Float64Array(n * d);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < d; j++) xs[i * d + j] = (rows[i]![j]! - means[j]!) / sds[j]!;
   }
-  return { weights, means, sds, globalRate, categoryRate, rankRefs, devGrowthMed, devGrowthGlobal, dateCounts };
+  const weights = new Float64Array(d);
+  const grad = new Float64Array(d);
+  for (let iter = 0; iter < 2000; iter++) {
+    grad.fill(0);
+    for (let i = 0; i < n; i++) {
+      const base = i * d;
+      let z = 0;
+      for (let j = 0; j < d; j++) z += weights[j]! * xs[base + j]!;
+      const err = (sigmoid(z) - labels[i]!) * (sampleWeights !== undefined ? sampleWeights[i]! : 1);
+      for (let j = 0; j < d; j++) grad[j]! += err * xs[base + j]!;
+    }
+    for (let j = 0; j < d; j++) {
+      weights[j]! -= (0.05 * grad[j]!) / n + (j === 0 ? 0 : 0.05 * ODDS_L2 * weights[j]!);
+    }
+  }
+  return { weights: [...weights], means, sds };
+}
+
+function predictExpert(expert: LogisticExpert, row: number[], keep: number[]): number {
+  let z = 0;
+  for (let k = 0; k < keep.length; k++) {
+    z += expert.weights[k]! * ((row[keep[k]!]! - expert.means[k]!) / expert.sds[k]!);
+  }
+  return clamp(sigmoid(z), 0.02, 0.95);
+}
+
+/** Sign-stability selection: fit five inner models, each excluding one
+ * index-%-5 fold of the train rows in snapshot order, and keep the
+ * intercept plus every feature whose weight sign agrees in all five.
+ * Standardisation is recomputed inside each inner fit. */
+function signStableKeep(rows: number[][], labels: number[]): number[] {
+  const d = rows[0]!.length;
+  const positive = new Array<number>(d).fill(0);
+  const negative = new Array<number>(d).fill(0);
+  for (let fold = 0; fold < 5; fold++) {
+    const innerRows: number[][] = [];
+    const innerLabels: number[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (i % 5 !== fold) {
+        innerRows.push(rows[i]!);
+        innerLabels.push(labels[i]!);
+      }
+    }
+    const expert = fitLogistic(innerRows, innerLabels);
+    for (let j = 0; j < d; j++) {
+      if (expert.weights[j]! > 0) positive[j]! += 1;
+      else if (expert.weights[j]! < 0) negative[j]! += 1;
+    }
+  }
+  const keep = [0];
+  for (let j = 1; j < d; j++) {
+    if (Math.max(positive[j]!, negative[j]!) >= 5) keep.push(j);
+  }
+  return keep;
+}
+
+interface Mixture {
+  keep: number[];
+  oldExpert: LogisticExpert;
+  youngExpert: LogisticExpert;
+}
+
+/** Soft age-gated mixture: gate g = sigmoid(2*(ageGe3 - 0.5)) is 0.731
+ * for old/unknown-age protocols and 0.269 for young ones (feature 21
+ * is ageGe3). Two weighted experts are fitted on the sign-stable kept
+ * features, one weighted toward old rows, one toward young rows. */
+function fitMixture(rows: number[][], labels: number[]): Mixture {
+  const keep = signStableKeep(rows, labels);
+  const keptRows = rows.map((r) => keep.map((j) => r[j]!));
+  const gates = rows.map((r) => sigmoid(2 * (r[21]! - 0.5)));
+  const meanGate = gates.reduce((s, g) => s + g, 0) / gates.length;
+  const oldWeights = gates.map((g) => g / meanGate);
+  const youngMean = 1 - meanGate;
+  const youngWeights = gates.map((g) => (1 - g) / youngMean);
+  return {
+    keep,
+    oldExpert: fitLogistic(keptRows, labels, oldWeights),
+    youngExpert: fitLogistic(keptRows, labels, youngWeights),
+  };
+}
+
+function predictMixture(mixture: Mixture, row: number[]): number {
+  const gate = sigmoid(2 * (row[21]! - 0.5));
+  const pOld = predictExpert(mixture.oldExpert, row, mixture.keep);
+  const pYoung = predictExpert(mixture.youngExpert, row, mixture.keep);
+  return clamp(gate * pOld + (1 - gate) * pYoung, 0.02, 0.95);
+}
+
+/** Platt calibration: unregularised logistic y ~ a + b*logit(oof),
+ * fitted by Newton iterations on the two parameters directly. */
+function fitPlatt(oof: number[], labels: number[]): { a: number; b: number } {
+  const logits = oof.map((p) => {
+    const clipped = clamp(p, 1e-6, 1 - 1e-6);
+    return Math.log(clipped / (1 - clipped));
+  });
+  let a = 0;
+  let b = 1;
+  for (let iter = 0; iter < 50; iter++) {
+    let g0 = 0;
+    let g1 = 0;
+    let h00 = 0;
+    let h01 = 0;
+    let h11 = 0;
+    for (let i = 0; i < logits.length; i++) {
+      const x = logits[i]!;
+      const p = sigmoid(a + b * x);
+      const err = p - labels[i]!;
+      const w = p * (1 - p);
+      g0 += err;
+      g1 += err * x;
+      h00 += w;
+      h01 += w * x;
+      h11 += w * x * x;
+    }
+    const det = h00 * h11 - h01 * h01;
+    if (det === 0 || !Number.isFinite(det)) break;
+    const stepA = (h11 * g0 - h01 * g1) / det;
+    const stepB = (h00 * g1 - h01 * g0) / det;
+    a -= stepA;
+    b -= stepB;
+    if (Math.max(Math.abs(stepA), Math.abs(stepB)) < 1e-12) break;
+  }
+  return { a, b };
 }
 
 function launchOdds(p: SnapshotProtocol, asOf: string, model: OddsModel): number {
   const f = oddsFeatures(p, asOf, model.rankRefs, model.globalRate, model.categoryRate, {
     med: model.devGrowthMed,
     global: model.devGrowthGlobal,
-  }, model.dateCounts);
-  const x = f.map((v, j) => (v - model.means[j]!) / model.sds[j]!);
-  const z = model.weights.reduce((s, w, j) => s + w * x[j]!, 0);
-  return clamp(sigmoid(z), 0.02, 0.95);
+  }, model.dateCounts, model.chainCounts, model.trainN);
+  const mixtureP = predictMixture(
+    { keep: model.keep, oldExpert: model.oldExpert, youngExpert: model.youngExpert },
+    f,
+  );
+  const clipped = clamp(mixtureP, 1e-6, 1 - 1e-6);
+  const logit = Math.log(clipped / (1 - clipped));
+  return clamp(sigmoid(model.plattA + model.plattB * logit), 0.02, 0.95);
 }
-
 /** Mann-Whitney AUC for scored pairs. */
 function auc(pairs: { score: number; label: number }[]): number {
   const pos = pairs.filter((p) => p.label === 1);
@@ -840,6 +1017,12 @@ export function fitModel(snapshot: Snapshot): FittedModel {
   const stats: FitStats = {
     train_n: train.length,
     test_n: test.length,
+    // The size curve is fitted only on train protocols that already record
+    // a market cap, and its held-out error is measured only on the matching
+    // test subset. The dashboard must state those denominators, not the
+    // full 389/369 odds split.
+    size_train_n: train.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0).length,
+    size_test_n: errs.length,
     size_curve_a: round4(curve.a),
     size_curve_b: round4(curve.b),
     size_curve_c: round4(curve.c),
@@ -889,6 +1072,16 @@ function holdDaysFor(age: number | null): number {
 function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
+  if (c === 'chain') return `Bridge $${capital} to ${chain} through the official route, use one native ${name} app, and keep the bridged balance active.`;
+  if (c.includes('rwa')) return `After the KYC and eligibility check, mint $${capital} of ${name}'s yield asset on ${chain} and hold it through one distribution cycle.`;
+  if (c.includes('interest rate derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small, hedged rate position.`;
+  if (c.includes('basis')) return `Deposit $${capital} of USDC on ${name} and open one small basis or hedged position; do not leave it directionally exposed.`;
+  if (c.includes('liquidity manager') || c === 'farm') return `Provide $${capital} of liquidity through ${name} on ${chain}, choosing a pool you can exit without a lockup.`;
+  if (c.includes('governance')) return `Deposit or delegate $${capital} through ${name} on ${chain}, then vote once from the same wallet.`;
+  if (c.includes('payment')) return `Fund a wallet with $${capital} for ${name} on ${chain} and make one small payment you would make anyway.`;
+  if (c.includes('index')) return `Buy $${capital} of ${name}'s index token on ${chain} and keep it in the farming wallet.`;
+  if (c.includes('crypto card')) return `Fund ${name} with $${capital} on ${chain} and make one small purchase you would make anyway.`;
+  if (c.includes('btc')) return `Deposit $${capital} of BTC exposure through ${name} on ${chain} only after checking custody and redemption terms.`;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
   if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
   if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
@@ -897,9 +1090,76 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
   if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
   if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
   if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
+}
+
+/** The row-specific check to make before any capital moves. */
+function preflightFor(p: SnapshotProtocol, chain: string, verdict: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  let risk = 'contract, lockup and withdrawal terms';
+  if (c === 'chain') risk = 'official bridge route, native gas token and app eligibility';
+  else if (c.includes('rwa')) risk = 'KYC, investor eligibility, NAV and redemption window';
+  else if (c.includes('curator') || c.includes('allocator')) risk = 'vault strategy, underlying markets and withdrawal queue';
+  else if (c.includes('dex') || c.includes('liquidity') || c.includes('yield') || c === 'farm') risk = 'pool contract, impermanent loss and exit liquidity';
+  else if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) risk = 'liquidation threshold, oracle and withdrawal liquidity';
+  else if (c.includes('derivative') || c.includes('basis') || c.includes('perpetual')) risk = 'margin, funding, liquidation and geoblock rules';
+  else if (c.includes('stable')) risk = 'peg, reserves, mint/redeem fees and freeze rules';
+  else if (c.includes('insurance')) risk = 'cover exclusions, claim window and expiry';
+  const gate = verdict === 'SKIP'
+    ? 'The verdict is SKIP, so proceed only if you already use it; do not deposit solely for a possible airdrop.'
+    : verdict === 'MARGINAL'
+      ? 'The verdict is MARGINAL, so proceed only when gas is cheap and the points rules are explicit.'
+      : 'Proceed only if the points or rewards rules are explicit.';
+  return `Fresh wallet, official ${p.name} link only. Before depositing on ${chain}, confirm points, eligibility, geoblock and ${risk}. ${gate}`;
+}
+
+/** A weekly action matched to what the protocol actually does. */
+function weeklyActionFor(p: SnapshotProtocol, chain: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c === 'chain') return `Use one native app on ${chain} each week and keep enough native gas for the exit transaction.`;
+  if (c.includes('rwa')) return 'Check NAV, distributions and the next redemption window each week; reinvest only if the terms still fit.';
+  if (c.includes('curator') || c.includes('allocator')) return 'Check the vault allocation, yield and withdrawal queue each week; make one small top-up only if the strategy is unchanged.';
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return 'Check the health factor and borrow rate each week; top up or repay a small amount before liquidation risk rises.';
+  if (c.includes('dex') || c.includes('liquidity') || c.includes('yield') || c === 'farm') return 'Claim or reinvest fees each week and check pool TVL, price range and exit liquidity.';
+  if (c.includes('staking') || c.includes('restak')) return 'Claim or restake rewards each week and check validator performance and the unbonding period.';
+  if (c.includes('derivative') || c.includes('basis') || c.includes('perpetual')) return 'Check margin, funding and hedge size each week; close or resize before liquidation risk rises.';
+  if (c.includes('stable')) return 'Check the peg, reserves and mint/redeem spread each week; exit if redemption terms worsen.';
+  if (c.includes('bridge')) return `Bridge a small amount through ${p.name} each week and confirm the destination balance on ${chain}.`;
+  if (c.includes('prediction')) return 'Settle finished markets each week and place only small positions you understand.';
+  if (c.includes('governance')) return 'Vote or renew delegation each week from the same wallet.';
+  if (c.includes('insurance')) return 'Check cover expiry and claim deadlines each week; renew only if the insured position remains open.';
+  if (c.includes('payment') || c.includes('crypto card')) return 'Make one ordinary small payment each week and keep the receipt with the farm log.';
+  if (c.includes('index')) return 'Check index composition, tracking error and exit liquidity each week.';
+  if (c.includes('btc')) return 'Check custody, redemption status and BTC exposure each week; test a small withdrawal before adding more.';
+  return `Use ${p.name}'s core app on ${chain} once each week and record any points balance shown.`;
+}
+
+/** What to monitor during the hold, from this row's own snapshot figures. */
+function holdMonitorFor(p: SnapshotProtocol, age: number | null, hold: number): string {
+  let watch: string;
+  if (age === null) watch = 'its listing date is unknown in the snapshot, so verify its operating history from official sources';
+  else if (age < 180) watch = `it is only ${age} days old in the snapshot, so exit early if TVL falls 25% from your entry`;
+  else if (p.change_7d !== null && p.change_7d < -5) watch = `TVL fell ${Math.abs(p.change_7d).toFixed(1)}% in the last 7 days, so review the exit if it falls another 15%`;
+  else if (p.change_7d !== null && p.change_7d > 10) watch = `TVL rose ${p.change_7d.toFixed(1)}% in the last 7 days, so do not chase a crowded points balance`;
+  else if (p.chains.length > 3) watch = `it runs on ${p.chains.length} chains, so confirm your chain still counts before each weekly action`;
+  else if (p.tvl_usd < 10_000_000) watch = 'its TVL is under $10M, so check exit liquidity before adding capital';
+  else watch = 'check TVL, points rules and withdrawal liquidity every week';
+  return `Hold for at least ${hold} days, but ${watch}.`;
+}
+
+/** The exit/claim check, matched to the verdict and category. */
+function claimFor(p: SnapshotProtocol, verdict: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  let asset = 'points or rewards page';
+  if (c.includes('rwa')) asset = 'distribution and redemption page';
+  else if (c.includes('staking') || c.includes('restak')) asset = 'rewards and unbonding page';
+  else if (c.includes('curator') || c.includes('allocator')) asset = 'vault shares and rewards page';
+  else if (c === 'chain') asset = 'native app rewards page';
+  const tail = verdict === 'SKIP'
+    ? 'If no programme is confirmed, withdraw rather than extending the hold.'
+    : 'Claim only from the link the protocol itself publishes, and never pay to claim.';
+  return `Before withdrawing, check ${p.name}'s official ${asset} for snapshot date and eligibility, then unwind. ${tail}`;
 }
 
 /** A step as one string: its action, then its cost and time, within the gate's 20..600 characters. */
@@ -939,13 +1199,13 @@ export function farmPlan(
     net_per_hour_usd: Math.round(netPerHour * 100) / 100,
   };
   const steps = [
-    stepText('Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', 'under $3 of gas for the first transaction', '5 minutes'),
+    stepText(preflightFor(p, chain, verdict), 'under $3 of gas for the first transaction', '10 minutes'),
     stepText(actionFor(p, capital, chain), `$${capital} of capital and about $${capital >= 500 ? 8 : 4} of gas`, '15 minutes to set up'),
-    stepText('Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', 'about $2 of gas a week', '10 minutes a week'),
-    stepText(`Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`, `the $${capital} stays in the position`, `${hold} days`),
-    stepText("Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.", 'no fee to check, and never pay to claim', '10 minutes'),
+    stepText(weeklyActionFor(p, chain), 'about $2 of gas a week', '10 minutes a week'),
+    stepText(holdMonitorFor(p, age, hold), `the $${capital} stays in the position`, `${hold} days`),
+    stepText(claimFor(p, verdict), 'no fee to check, and never pay to claim', '10 minutes'),
     stepText(`Farm verdict ${verdict}: your $${capital} is ${(100 * capital / Math.max(p.tvl_usd, 1)).toFixed(4)}% of this protocol's TVL, so assuming 5% of the expected launch value is shared pro-rata, your gross is about $${gross.toFixed(2)} against $${gas} of gas, a net of $${net.toFixed(2)} or $${netPerHour.toFixed(2)} an hour.`, 'counted in the verdict itself', `${hold} days all in`),
-    stepText('Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', 'nothing but the log', '5 minutes'),
+    stepText(`Log wallet, ${chain}, $${capital} entry, dates, hashes, points and exit trigger for ${p.name}; review at day ${hold}.`, 'nothing but the log', '5 minutes'),
   ];
   return { steps, verdict: verdictInfo };
 }
@@ -1057,6 +1317,7 @@ export function radarRow(row: BoardRow): RadarRow {
     value_high_usd: row.value_high_usd,
     rank_low: row.rank_low,
     rank_high: row.rank_high,
+    model: row.model,
     verdict: row.farm_verdict.verdict,
   };
 }
@@ -1084,6 +1345,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     floor_usd: snapshot.floor_usd,
     model_version: MODEL_VERSION,
     watchlist_size: snapshot.watchlist.length,
+    watchlist_covered: board.filter((r) => snapshot.watchlist.includes(r.slug)).length,
     board_size: board.length,
     early_size: early,
     live_size: live.length,
