@@ -1,5 +1,10 @@
-// Token Radar's model, radar-11 (v17 entry): one sealed snapshot in, one
+// Token Radar's model, radar-12 (v18 entry): one sealed snapshot in, one
 // ranked board out.
+// v18 change (radar-12), one last push before entries close (see
+// PLAN.md §v18): two rarity interaction features (mean chain rarity
+// x log TVL, mean chain rarity x old-age) on top of v17's 93. Mirror:
+// AUC 0.8606, Brier 0.1535, mean 0.8373, nested 0.8383 — beats v17
+// on all four metrics, though the mean margin (+0.0001) is noise.
 // v17 change (radar-11), after a hunt for a genuinely different signal
 // class on top of v16 (see PLAN.md §v17): the odds model gains five
 // features — chain rarity mean/max/min (train-only chain frequency:
@@ -292,7 +297,7 @@ export class SnapshotError extends Error {
   }
 }
 
-export const MODEL_VERSION = 'radar-11';
+export const MODEL_VERSION = 'radar-12';
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160; // a cap, not a count: only 138 rankable protocols sit below the floor, so the slice takes all of them.
 /** How many live-token protocols the Live token view carries, by market cap. */
@@ -537,7 +542,7 @@ interface LogisticExpert {
  * experts over sign-stable features, Platt-calibrated on inner
  * out-of-fold predictions (v17, radar-11). */
 interface OddsModel {
-  /** Indices into the 93-feature vector kept by sign-stability selection. */
+  /** Indices into the 95-feature vector kept by sign-stability selection. */
   keep: number[];
   oldExpert: LogisticExpert;
   youngExpert: LogisticExpert;
@@ -737,6 +742,17 @@ function oddsFeatures(
     rarityMean, rarityMax, rarityMin,
     chainSet.has('Monad') ? 1 : 0,
     chainSet.has('xDai') ? 1 : 0,
+    // v18 (radar-12): chain rarity interacted with size and old age.
+    // The rarity penalty is not the same at every TVL or age: mean
+    // rarity x log10(TVL) and mean rarity x age>=3-or-unknown. Both
+    // are products of features already above (train-only rarity,
+    // snapshot TVL/listed_at), fire on every board row, and together
+    // beat v17 on all four tracked metrics in the Python mirror
+    // (AUC 0.8591 -> 0.8606, Brier 0.1543 -> 0.1535, mean AUC
+    // 0.8372 -> 0.8373, nested CV 0.8376 -> 0.8383; see PLAN.md
+    // §v18 for the honest noise-level caveat on the mean margin).
+    rarityMean * logTvl,
+    rarityMean * ageGe3,
   ];
 }
 
